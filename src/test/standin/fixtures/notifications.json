@@ -2,7 +2,7 @@
   "AUTHORISATION": {
     "additionalData": {
       "tokenization.shopperReference": "YOUR_SHOPPER_REFERENCE",
-      "tokenization.storedPaymentMethodId": "M5N7TQ4TG5PFWR50",
+      "tokenization.storedPaymentMethodId": "YOUR_STORED_PAYMENT_METHOD_ID",
       "tokenization.store.operationType": "created"
     },
     "amount": {

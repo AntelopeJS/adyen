@@ -10,7 +10,8 @@ published rules. This page names the source of each one, all read on
 
 Each body is copied from an example of the specification. The stand-in changes
 only the fields a request decides: identifiers, amounts, references, links,
-dates and signatures.
+dates and signatures. The token in the `AUTHORISATION` example is a placeholder,
+because secret scanners take Adyen's example for a real one.
 
 | Fixture                               | Source in `spec`                                                                                           |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
