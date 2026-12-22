@@ -1,0 +1,125 @@
+{
+  "payment": {
+    "additionalData": {
+      "cvcResult": "1 Matches",
+      "authCode": "065696",
+      "avsResult": "4 AVS not supported for this card type",
+      "avsResultRaw": "4",
+      "cvcResultRaw": "M",
+      "refusalReasonRaw": "AUTHORISED",
+      "acquirerCode": "TestPmmAcquirer",
+      "acquirerReference": "8PQMP9VIE9N"
+    },
+    "pspReference": "993617895215577D",
+    "resultCode": "Authorised",
+    "merchantReference": "string"
+  },
+  "redirect": {
+    "resultCode": "RedirectShopper",
+    "action": {
+      "paymentMethodType": "ideal",
+      "url": "https://test.adyen.com/hpp/checkout.shtml?u=redirectIdeal&p=eJxtUl1zmzAQ-DXwZgaB*XrQg0Nwg2s3DTVtJy8ZRbqAYlsikmCMf30FddNMpzOak2bvZm-3Ts*KCJZLBpgzIEeX9kqBoOMMFXXlcq17UCXDCAXIPYGiLRFmRanshcF70GZ3xd6TpTDQKGK4FJ4ZO8D5XZF-vq-3T5*KL0VV5v*tHEBpe*Pob5cKXmBSA1gbxUXzIWF6JW6JITjLUIySNItQliVxsH6v*cYbnNSHZsMfcydYr8SrE9yY7HRjavMAlyyIjhuK*tzszj9ew-uHrN854a3bkfEE1uBp9od833cV6Lra4taYzglXlsueo6Tk2EptLJL6qW8h2gI9yN7oVnYdKItoUAOnoO3z62-aUlB5sk4qYFwBNTYzoD9015odmFYyJ1z-M2yr7uO4nSBW8xisNpua1NlG0SQwmiTaMMpeLWzDjojRs-cMep7natDTrL*TI2fcjDjwA7Twlws-3aPYOkKZDVH26F69THtShE57woUlmpSBqw9czP*k65*9IfCuq0jiJElQGi69Szn8DPebmKXDWATt6vxEWduea7*sLy-Lt*1bcbctGhgZk78A5S7dyQ",
+      "method": "GET",
+      "type": "redirect"
+    }
+  },
+  "session": {
+    "amount": {
+      "currency": "EUR",
+      "value": 100
+    },
+    "countryCode": "NL",
+    "expiresAt": "2022-01-11T13:53:18+01:00",
+    "id": "CS451F2AB1ED897A94",
+    "merchantAccount": "YOUR_MERCHANT_ACCOUNT",
+    "reference": "YOUR_PAYMENT_REFERENCE",
+    "returnUrl": "https://your-company.example.com/checkout?shopperOrder=12xy..",
+    "sessionData": "Ab02b4c0!BQABAgBfYI29..."
+  },
+  "capture": {
+    "merchantAccount": "YOUR_MERCHANT_ACCOUNT",
+    "paymentPspReference": "993617894903480A",
+    "reference": "YOUR_UNIQUE_REFERENCE",
+    "pspReference": "993617894906488A",
+    "status": "received",
+    "amount": {
+      "value": 2000,
+      "currency": "EUR"
+    }
+  },
+  "cancel": {
+    "merchantAccount": "YOUR_MERCHANT_ACCOUNT",
+    "paymentPspReference": "993617894903480A",
+    "reference": "YOUR_UNIQUE_REFERENCE",
+    "pspReference": "993617894906488A",
+    "status": "received"
+  },
+  "refund": {
+    "merchantAccount": "YOUR_MERCHANT_ACCOUNT",
+    "paymentPspReference": "993617894903480A",
+    "reference": "YOUR_UNIQUE_REFERENCE",
+    "pspReference": "993617894906488A",
+    "status": "received",
+    "amount": {
+      "currency": "EUR",
+      "value": 2500
+    }
+  },
+  "reversal": {
+    "merchantAccount": "YOUR_MERCHANT_ACCOUNT",
+    "paymentPspReference": "993617894903480A",
+    "reference": "YOUR_UNIQUE_REFERENCE",
+    "pspReference": "993617894906488A",
+    "status": "received"
+  },
+  "storedPaymentMethods": {
+    "merchantAccount": "YOUR_MERCHANT_ACCOUNT",
+    "shopperReference": "YOUR_SHOPPER_REFERENCE",
+    "storedPaymentMethods": [
+      {
+        "brand": "visa",
+        "expiryMonth": "10",
+        "expiryYear": "30",
+        "holderName": "John Smith",
+        "id": "7219687191761347",
+        "issuerName": "ISSUER_NAME",
+        "lastFour": "1111",
+        "name": "VISA",
+        "shopperEmail": "john.smith@example.com",
+        "shopperReference": "YOUR_SHOPPER_REFERENCE",
+        "supportedRecurringProcessingModels": [
+          "CardOnFile",
+          "Subscription",
+          "UnscheduledCardOnFile"
+        ],
+        "type": "scheme"
+      }
+    ]
+  },
+  "badRequest": {
+    "status": 400,
+    "errorCode": "702",
+    "message": "Unexpected input: \", expected: }",
+    "errorType": "validation"
+  },
+  "unauthorized": {
+    "status": 401,
+    "errorCode": "000",
+    "message": "HTTP Status Response - Unauthorized",
+    "errorType": "security"
+  },
+  "forbidden": {
+    "status": 403,
+    "errorCode": "901",
+    "message": "Invalid Merchant Account",
+    "errorType": "security",
+    "pspReference": "881611827877203B"
+  },
+  "unprocessable": {
+    "status": 422,
+    "errorCode": "14_030",
+    "message": "Return URL is missing.",
+    "errorType": "validation",
+    "pspReference": "8816118280275544"
+  }
+}
