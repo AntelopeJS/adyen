@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "adyen-live-prefix",
+      "area": "modules",
+      "style": "clean",
+      "prompt": "My AntelopeJS project uses @antelopejs/adyen and works in test. What do I change in its config to take real payments in production?",
+      "expect": {
+        "skills": ["adyen"],
+        "acceptable": ["antelopejs", "taking-payments"],
+        "mustMention": ["liveUrlPrefix"]
+      }
+    },
+    {
+      "id": "adyen-webhook-key-casual",
+      "area": "modules",
+      "style": "casual",
+      "prompt": "adyen webhooks all rejected by VerifyWebhook in my antelope app, which key goes where",
+      "expect": {
+        "skills": ["adyen"],
+        "acceptable": ["antelopejs", "taking-payments", "api-interface"],
+        "mustMention": ["webhookHmacKey"]
+      }
+    },
+    {
+      "id": "adyen-refund-stays-pending",
+      "area": "modules",
+      "style": "clean",
+      "prompt": "With @antelopejs/adyen, every refund I create stays pending forever, although Adyen's Customer Area shows it as refunded. Why?",
+      "expect": {
+        "skills": ["adyen"],
+        "acceptable": ["antelopejs", "taking-payments"],
+        "mustMention": ["webhook"]
+      }
+    },
+    {
+      "id": "adyen-subscriptions",
+      "area": "modules",
+      "style": "clean",
+      "prompt": "I want recurring subscriptions billed through Adyen in my AntelopeJS app. Which modules do I wire?",
+      "expect": {
+        "skills": ["adyen"],
+        "acceptable": ["antelopejs", "taking-payments", "subscriptions"],
+        "mustMention": ["payment-subscriptions"]
+      }
+    },
+    {
+      "id": "adyen-taking-payments-neighbour",
+      "area": "modules",
+      "style": "clean",
+      "prompt": "In my AntelopeJS module, how do I refund a payment through the payment interface without caring which provider is wired?",
+      "expect": {
+        "skills": ["taking-payments"],
+        "acceptable": ["antelopejs", "ajs-consume-interface"],
+        "avoid": ["adyen"]
+      }
+    }
+  ]
+}
