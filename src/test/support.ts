@@ -4,7 +4,10 @@ import { AsyncResource } from "node:async_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { type IncomingMessage, type Server, createServer } from "node:http";
 import {
+  type CheckoutSession,
+  CreateCheckoutSession,
   CreatePayment,
+  GetCheckoutSession,
   GetPayment,
   type Payment,
   type PaymentEvent,
@@ -15,6 +18,7 @@ import {
 import { ResolveEnvironment } from "./environment";
 import { CurrentStandIn, type StandIn } from "./standin";
 import { IsAddress } from "./standin/server";
+import type { SimPayment } from "./standin/platform";
 import { IsText } from "../implementations/payment/guards";
 import {
   CARDS,
@@ -87,11 +91,44 @@ export function Charge(
   );
 }
 
+type SessionRequest = Parameters<typeof CreateCheckoutSession>[0];
+
+export function OpenSession(
+  overrides: Partial<SessionRequest> = {},
+  provider?: string,
+): Promise<CheckoutSession> {
+  return CreateCheckoutSession(
+    {
+      amount: { value: 2500, currency: "EUR" },
+      reference: reference(),
+      successUrl: RETURN_URL,
+      cancelUrl: `${RETURN_URL}/cancel`,
+      ...overrides,
+    },
+    key(),
+    provider,
+  );
+}
+
+export function SessionReaches(id: string, status: CheckoutSession["status"]) {
+  return WaitFor(
+    () => GetCheckoutSession(id),
+    (session) => session.status === status,
+    `session ${id} reaches ${status}`,
+  );
+}
+
 export function CallsAbout(standIn: StandIn, path: string, record: string) {
   return standIn.server.calls.filter(({ path: called, body }) => {
     const { reference: sent } = body;
     return called.endsWith(path) && IsText(sent) && sent.endsWith(record);
   });
+}
+
+export function PartsOf(standIn: StandIn, record: string): SimPayment[] {
+  return [...standIn.platform.payments.values()].filter((payment) =>
+    payment.reference.endsWith(record),
+  );
 }
 
 export const Events: PaymentEvent[] = [];

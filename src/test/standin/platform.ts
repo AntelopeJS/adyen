@@ -16,7 +16,7 @@ interface Money {
   currency: string;
 }
 
-interface SimPayment {
+export interface SimPayment {
   pspReference: string;
   merchantAccount: string;
   reference: string;
@@ -25,11 +25,18 @@ interface SimPayment {
   capturable: number;
   captured: number;
   refunded: number;
+  /** The payments of the paid order this one belongs to. */
+  order: SimPayment[];
 }
 
 interface SimSession {
   request: JsonObject;
-  isDone: boolean;
+  remaining: number;
+  parts: SimPayment[];
+  order?: Pick<
+    SimPayment,
+    "amount" | "merchantAccount" | "pspReference" | "reference"
+  >;
 }
 
 interface SimRedirect {
@@ -91,6 +98,10 @@ function moneyOf(value: JsonValue | undefined): Money {
   return { value: Number(units ?? 0), currency: textOf(currency) };
 }
 
+function sessionId(url: string): string {
+  return new URL(url).pathname.split("/").pop() ?? "";
+}
+
 function refusal(errorCode: string, message: string): Reply {
   const body = { ...answers.unprocessable, errorCode, message };
   return { status: UNPROCESSABLE, body };
@@ -150,19 +161,45 @@ export class Platform {
     return true;
   }
 
-  payHostedPage(url: string, paymentMethod: JsonObject): void {
-    const id = new URL(url).pathname.split("/").pop() ?? "";
-    const session = this.sessions.get(id);
-    if (!session || session.isDone) {
-      throw new Error("The hosted page takes no payment");
-    }
+  /** A `value` below what remains to pay makes the page open an order. */
+  payHostedPage(url: string, paymentMethod: JsonObject, value?: number): void {
+    const session = this.sessionAt(url);
     const { storePaymentMethodMode, ...request } = session.request;
+    const { currency } = moneyOf(request.amount);
+    const paid = value ?? session.remaining;
+    if (paid < session.remaining && !session.order) {
+      session.order = {
+        amount: moneyOf(request.amount),
+        merchantAccount: textOf(request.merchantAccount),
+        pspReference: newReference(),
+        reference: textOf(request.reference),
+      };
+      this.notify("ORDER_OPENED", session.order);
+    }
     const answer = this.decide({
       ...request,
+      amount: { value: paid, currency },
       paymentMethod,
       storePaymentMethod: storePaymentMethodMode === "enabled",
     });
-    session.isDone = answer.resultCode === "Authorised";
+    const payment = this.payments.get(textOf(answer.pspReference));
+    if (!payment || answer.resultCode !== "Authorised") return;
+    session.parts.push(payment);
+    session.remaining -= paid;
+    if (session.remaining > 0) return;
+    this.sessions.delete(sessionId(url));
+    if (!session.order) return;
+    for (const part of session.parts) part.order = session.parts;
+    this.notify("ORDER_CLOSED", session.order);
+  }
+
+  cancelOrder(url: string): void {
+    const session = this.sessionAt(url);
+    if (!session.order) throw new Error("The hosted page has no order");
+    this.notify("ORDER_CLOSED", session.order, undefined, "Order canceled");
+    session.order = undefined;
+    session.parts = [];
+    session.remaining = moneyOf(session.request.amount).value;
   }
 
   closeOffer(merchantAccount: string, merchantReference: string): void {
@@ -189,6 +226,12 @@ export class Platform {
       { ...payment, amount, pspReference: isOwn ? pspReference : ownReference },
       isOwn ? undefined : pspReference,
     );
+  }
+
+  private sessionAt(url: string): SimSession {
+    const session = this.sessions.get(sessionId(url));
+    if (!session) throw new Error("The hosted page takes no payment");
+    return session;
   }
 
   private notify(
@@ -218,7 +261,8 @@ export class Platform {
     const malformed = refuseMalformed("session", request);
     if (malformed) return malformed;
     const id = `CS${newReference()}`;
-    this.sessions.set(id, { request, isDone: false });
+    const { value } = moneyOf(request.amount);
+    this.sessions.set(id, { request, remaining: value, parts: [] });
     return {
       status: CREATED,
       body: {
@@ -279,6 +323,7 @@ export class Platform {
       capturable: 0,
       captured: 0,
       refunded: 0,
+      order: [],
     };
     const { pspReference } = payment;
     this.payments.set(pspReference, payment);
@@ -424,14 +469,20 @@ export class Platform {
       case "cancel":
         return { eventCode: "CANCELLATION", reason: this.tryCancel(payment) };
       case "reversal":
+        for (const part of payment.order) {
+          if (part !== payment) this.tryReversal(part);
+        }
         return {
           eventCode: "CANCEL_OR_REFUND",
-          reason:
-            payment.captured > 0
-              ? this.tryRefund(payment, payment.captured)
-              : this.tryCancel(payment),
+          reason: this.tryReversal(payment),
         };
     }
+  }
+
+  private tryReversal(payment: SimPayment): string {
+    return payment.captured > 0
+      ? this.tryRefund(payment, payment.captured)
+      : this.tryCancel(payment);
   }
 
   private tryCapture(payment: SimPayment, value: number): string {

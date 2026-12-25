@@ -49,6 +49,8 @@ export interface PaymentRecord {
   metadata: Record<string, string> | null;
   isHosted: boolean;
   isCapturedAutomatically: boolean;
+  /** Paid by several Adyen payments. `pspReference` names one of them. */
+  isSplit: boolean;
   authorisation: AuthorisationState;
   failure: PaymentFailure | null;
   pspReference: string | null;

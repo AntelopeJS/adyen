@@ -51,6 +51,7 @@ export function DraftOf(
     metadata: request.metadata ?? null,
     isHosted,
     isCapturedAutomatically: !request.authorizeOnly,
+    isSplit: false,
     authorisation: "unanswered",
     failure: null,
     pspReference: null,
