@@ -47,6 +47,9 @@ For subscriptions, wire `@antelopejs/payment-subscriptions` beside it.
 - One capture per payment; Adyen releases the rest.
 - Hosted Checkout sends every payer to `successUrl`. `cancelUrl` is never used.
 - A refused attempt on a hosted page gives no event: the payer can try again.
+- A payer can split a hosted page over a gift card and another method. The
+  payment counts as paid only at `ORDER_CLOSED`, and its captures, cancels and
+  refunds are made in the Customer Area (`split_payment` error otherwise).
 - `GetPayment` knows only payments made through the module.
 - `CLP`, `ISK`, `CVE` and `IDR` amounts are converted; an amount Adyen cannot
   express is refused (`invalid_amount`).

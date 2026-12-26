@@ -69,13 +69,15 @@ because secret scanners take Adyen's example for a real one.
 
 ## Webhooks
 
-| Behaviour                                                                                                                       | Source                                                                                                                                     |
-| ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| The eight signed fields, their order, and the signature in `additionalData.hmacSignature`, all computed by `@adyen/api-library` | [verify-hmac-signatures](https://docs.adyen.com/development-resources/webhooks/secure-webhooks/verify-hmac-signatures)                     |
-| One notification in each JSON delivery                                                                                          | [webhook-types#payments-webhook-structure](https://docs.adyen.com/development-resources/webhooks/webhook-types#payments-webhook-structure) |
-| A delivery without a 2xx answer is sent again                                                                                   | [troubleshoot#retry-queue](https://docs.adyen.com/development-resources/webhooks/troubleshoot#retry-queue)                                 |
-| `success: "false"` for a refused payment, capture, cancel or refund; `"true"` for `CAPTURE_FAILED` and `REFUND_FAILED`          | `spec` `Webhooks-v1.json`, the example of each event                                                                                       |
-| `EXPIRE` and `OFFER_CLOSED`                                                                                                     | [webhook-types](https://docs.adyen.com/development-resources/webhooks/webhook-types)                                                       |
+| Behaviour                                                                                                                                                                                                                        | Source                                                                                                                                                                                        |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The eight signed fields, their order, and the signature in `additionalData.hmacSignature`, all computed by `@adyen/api-library`                                                                                                  | [verify-hmac-signatures](https://docs.adyen.com/development-resources/webhooks/secure-webhooks/verify-hmac-signatures)                                                                        |
+| One notification in each JSON delivery                                                                                                                                                                                           | [webhook-types#payments-webhook-structure](https://docs.adyen.com/development-resources/webhooks/webhook-types#payments-webhook-structure)                                                    |
+| A delivery without a 2xx answer is sent again                                                                                                                                                                                    | [troubleshoot#retry-queue](https://docs.adyen.com/development-resources/webhooks/troubleshoot#retry-queue)                                                                                    |
+| `success: "false"` for a refused payment, capture, cancel or refund; `"true"` for `CAPTURE_FAILED` and `REFUND_FAILED`                                                                                                           | `spec` `Webhooks-v1.json`, the example of each event                                                                                                                                          |
+| An amount below the price opens an order: `ORDER_OPENED`, one `AUTHORISATION` for each part with its own amount, then `ORDER_CLOSED` with `success: "true"` when the parts cover the price, or `"false"` when the payer gives up | [partial-payments](https://docs.adyen.com/online-payments/partial-payments); [gift cards, "Partial payments"](https://docs.adyen.com/payment-methods/gift-cards/web-drop-in#partial-payments) |
+| A reversal of one payment of a paid order returns the whole order                                                                                                                                                                | [partial-payments#cancel-completed-order](https://docs.adyen.com/online-payments/partial-payments#cancel-completed-order)                                                                     |
+| `EXPIRE` and `OFFER_CLOSED`                                                                                                                                                                                                      | [webhook-types](https://docs.adyen.com/development-resources/webhooks/webhook-types)                                                                                                          |
 
 ## Where the documentation is silent
 
@@ -88,6 +90,9 @@ The stand-in had to choose here. A run on a real account checks these first.
   wording of both messages is the stand-in's.
 - An off-session payment, or one without `browserInfo`, never needs the payer.
 - A hosted page pays with `payHostedPage`, and stays open after a refusal.
+- `ORDER_OPENED` and `ORDER_CLOSED` carry the session's reference and the full
+  price. Adyen's pages say neither for an order its page opens. The module needs
+  the reference, and does not read the amount.
 - Webhooks go out in order, right after the call they are about, and are sent
   again after 50 milliseconds. Adyen promises no order and waits longer. The
   tests that depend on order hold the queue and send their own.

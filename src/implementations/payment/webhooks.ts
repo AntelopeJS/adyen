@@ -3,6 +3,7 @@ import type {
   PaymentEventType,
   WebhookRequest,
 } from "@antelopejs/interface-payment";
+import { Logging } from "@antelopejs/interface-core/logging";
 
 import { Translating } from "./errors";
 import { HashId, RecordOf } from "./ids";
@@ -84,19 +85,34 @@ function settle(
   };
 }
 
+function coversPrice(record: PaymentRecord, { amount }: Notice): boolean {
+  return (
+    amount.currency === record.amount.currency &&
+    amount.value >= record.amount.value
+  );
+}
+
+function readPaid(
+  record: PaymentRecord,
+  facts: Pick<PaymentChange, "isSplit" | "pspReference">,
+): Reading {
+  const change = Authorisation(record, "authorised", facts);
+  if (IsCanceled({ ...record, authorisation: "authorised" })) return { change };
+  return {
+    change,
+    type: record.isCapturedAutomatically
+      ? "payment.succeeded"
+      : "payment.authorized",
+  };
+}
+
 function readAuthorisation(record: PaymentRecord, notice: Notice): Reading {
   const { pspReference } = notice;
   if (notice.isSuccess) {
-    const change = Authorisation(record, "authorised", { pspReference });
-    if (IsCanceled({ ...record, authorisation: "authorised" })) {
-      return { change };
-    }
-    return {
-      change,
-      type: record.isCapturedAutomatically
-        ? "payment.succeeded"
-        : "payment.authorized",
-    };
+    if (coversPrice(record, notice)) return readPaid(record, { pspReference });
+    return record.authorisation === "authorised"
+      ? {}
+      : { change: { pspReference } };
   }
   if (record.isHosted) return {};
   const change = Authorisation(record, "refused", { pspReference });
@@ -118,6 +134,18 @@ function readClosedOffer(record: PaymentRecord): Reading {
   const change = Authorisation(record, "canceled");
   const isClosed = Boolean(change) || record.authorisation === "canceled";
   return isClosed ? { change, type: "payment.canceled" } : {};
+}
+
+/**
+ * Adyen closes an order with success once its payments cover the full amount,
+ * and otherwise returns them itself:
+ * https://docs.adyen.com/online-payments/partial-payments. It does not say what
+ * the amount of this notice counts, so nothing here depends on it.
+ */
+function readClosedOrder(record: PaymentRecord, notice: Notice): Reading {
+  return notice.isSuccess
+    ? readPaid(record, { isSplit: true })
+    : readClosedOffer(record);
 }
 
 function readCapture(record: PaymentRecord, notice: Notice): Reading {
@@ -184,6 +212,7 @@ const READERS = new Map<string, Reader>([
   ["EXPIRE", readExpiry],
   ["NOTIFICATION_OF_CHARGEBACK", openDispute],
   ["OFFER_CLOSED", readClosedOffer],
+  ["ORDER_CLOSED", readClosedOrder],
   ["PENDING", readPending],
   ["REFUND", refundReader()],
   ["REFUNDED_REVERSED", refundReader("reversed")],
@@ -230,13 +259,38 @@ async function apply(
   return { record: updated, reading };
 }
 
+function reportPart(record: PaymentRecord, notice: Notice): void {
+  const isPart =
+    notice.eventCode === "AUTHORISATION" &&
+    notice.isSuccess &&
+    !coversPrice(record, notice);
+  if (!isPart || record.authorisation === "authorised" || IsCanceled(record)) {
+    return;
+  }
+  const { amount, pspReference } = notice;
+  Logging.Warn(
+    `adyen: ${pspReference} authorized ${amount.value} ${amount.currency} of the ${record.amount.value} ${record.amount.currency} of payment ${record._id}, which counts as paid when Adyen sends ORDER_CLOSED. If that does not arrive, look for the payment in the Customer Area`,
+  );
+}
+
+/**
+ * What a payer paid with, once a notice says they did. Reversing one payment of
+ * a paid order returns the whole order:
+ * https://docs.adyen.com/online-payments/partial-payments#cancel-completed-order.
+ */
+function paidWith(record: PaymentRecord, notice: Notice): string | null {
+  if (!notice.isSuccess) return null;
+  if (notice.eventCode === "ORDER_CLOSED") return record.pspReference;
+  return notice.eventCode === "AUTHORISATION" ? notice.pspReference : null;
+}
+
 async function reverseIfCanceled(
   account: Account,
   record: PaymentRecord,
   notice: Notice,
 ): Promise<void> {
-  const isLate = notice.eventCode === "AUTHORISATION" && notice.isSuccess;
-  if (!isLate || !IsCanceled(record)) return;
+  const payment = paidWith(record, notice);
+  if (!payment || !IsCanceled(record)) return;
   const isCanceledHere = record.modifications.some(
     ({ kind, pspReference }) => kind === "cancel" && !pspReference,
   );
@@ -245,12 +299,12 @@ async function reverseIfCanceled(
     account.client.send(
       {
         method: "POST",
-        path: `/payments/${notice.pspReference}/reversals`,
+        path: `/payments/${payment}/reversals`,
         body: {
           merchantAccount: account.merchantAccount,
           reference: record._id,
         },
-        idempotencyKey: HashId(account.name, "reversal", record._id),
+        idempotencyKey: HashId(account.name, "reversal", payment),
       },
       IsAdyenModification,
     ),
@@ -291,6 +345,7 @@ export async function VerifyWebhook(
   const found = await findPayment(account, notice);
   if (!found) return undefined;
   const { record, reading } = await apply(found, notice, read);
+  reportPart(record, notice);
   await reverseIfCanceled(account, record, notice);
   const { type } = reading;
   if (!type) return undefined;

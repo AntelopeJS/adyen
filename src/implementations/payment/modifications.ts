@@ -101,6 +101,13 @@ export async function Modify(
   request: ModificationRequest,
 ): Promise<PaymentRecord> {
   const { id, kind } = request;
+  if (record.isSplit) {
+    throw new InvalidPaymentStateError(
+      `The payer split this payment over several methods, and Adyen takes a ${kind} for each part alone: make it in the Customer Area, and its webhooks update this payment`,
+      StatusOf(record),
+      "split_payment",
+    );
+  }
   const reserved = await ChangePayment(record, (current) => {
     if (FindModification(current, id)) return undefined;
     const planned: Modification = {

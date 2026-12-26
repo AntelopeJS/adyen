@@ -59,7 +59,8 @@ function toSession(record: PaymentRecord): CheckoutSession {
     redirectUrl: record.redirectUrl ?? "",
     status: StatusOf(record),
   };
-  if (record.pspReference) session.payment = record._id;
+  const isAnswered = record.pspReference && record.authorisation !== "open";
+  if (isAnswered || record.isSplit) session.payment = record._id;
   if (record.expiresAt) session.expiresAt = record.expiresAt;
   return session;
 }

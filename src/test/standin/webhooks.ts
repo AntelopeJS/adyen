@@ -83,12 +83,15 @@ export class WebhookQueue {
   private queue: Promise<void> = Promise.resolve();
   private release: (() => void) | undefined;
   private gate: Promise<void> = Promise.resolve();
+  private held: EventCode | undefined;
 
   register(merchantAccount: string, endpoint: Endpoint): void {
     this.endpoints.set(merchantAccount, endpoint);
   }
 
-  hold(): () => void {
+  /** Holds the queue from its next notice on, or from its next `eventCode`. */
+  hold(eventCode?: EventCode): () => void {
+    this.held = eventCode;
     this.gate = new Promise((resolve) => {
       this.release = resolve;
     });
@@ -97,7 +100,7 @@ export class WebhookQueue {
 
   send(facts: NotificationFacts): void {
     this.queue = this.queue.then(async () => {
-      await this.gate;
+      if (!this.held || this.held === facts.eventCode) await this.gate;
       await this.deliver(facts);
     });
   }
