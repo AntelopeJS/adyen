@@ -24,7 +24,13 @@ import {
 } from "./adyen-types";
 import { Authorisation, StatusOf, ToPayment } from "./ledger";
 import { HashId, MethodId, ParseMethodId, type SavedMethod } from "./ids";
-import { CommonFields, CreateOnce, DraftOf, RequireCustomer } from "./creation";
+import {
+  CommonFields,
+  CreateOnce,
+  DraftOf,
+  FindAnswered,
+  RequireCustomer,
+} from "./creation";
 import { AwaitSettlement, Modify, RequirePayment } from "./modifications";
 import type {
   AuthorisationState,
@@ -263,13 +269,15 @@ export async function CreatePayment(
   const account = GetAccount(provider);
   const source = sourceOf(request);
   const owner = request.customer ?? source.saved?.customer;
-  const customer = owner ? await RequireCustomer(account, owner) : undefined;
   const draft = DraftOf(
     account,
     owner ? { ...request, customer: owner } : request,
     idempotencyKey,
     false,
   );
+  const made = await FindAnswered(draft);
+  if (made) return ToPayment(made);
+  const customer = owner ? await RequireCustomer(account, owner) : undefined;
   const body: AdyenPaymentRequest = {
     ...source.input,
     ...CommonFields(account, draft, customer),

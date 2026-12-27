@@ -12,6 +12,7 @@ import {
   ChangePayment,
   type CustomerRecord,
   LoadCustomer,
+  LoadPayment,
   OpenPayment,
   type PaymentChange,
   type PaymentRecord,
@@ -88,6 +89,19 @@ function reusedKey(what: "amount" | "payment"): PaymentError {
 function assertSameRequest(record: PaymentRecord, draft: PaymentDraft): void {
   AssertSameAmount(record.amount, draft.amount);
   if (record.reference !== draft.reference) throw reusedKey("payment");
+}
+
+/**
+ * What a replayed key already made. It is looked up before the customer, who may
+ * have been deleted since.
+ */
+export async function FindAnswered(
+  draft: PaymentDraft,
+): Promise<PaymentRecord | undefined> {
+  const record = await LoadPayment(draft.account, draft._id);
+  if (!record) return undefined;
+  assertSameRequest(record, draft);
+  return record.authorisation === "unanswered" ? undefined : record;
 }
 
 export async function CreateOnce(

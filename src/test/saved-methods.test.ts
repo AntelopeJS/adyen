@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  CreateCheckoutSession,
   CreateCustomer,
   CreatePayment,
   CustomerNotFoundError,
@@ -160,6 +161,44 @@ describe("[adyen] saved methods", function () {
     assert.equal(deletion?.status, 204);
     await assert.rejects(() => GetCustomer(customer), CustomerNotFoundError);
     assert.equal((await GetPayment(charge.id)).customer, customer);
+  });
+});
+
+describe("[adyen] replays after a customer is deleted", function () {
+  this.timeout(SUITE_TIMEOUT);
+
+  it("returns the payment the key made", async () => {
+    const customer = await CreateCustomer({}, key());
+    const paymentKey = key();
+    const request = {
+      amount: AMOUNT,
+      reference: reference(),
+      customer: customer.id,
+      paymentMethod: ComponentState(CARDS.approved),
+      returnUrl: RETURN_URL,
+    };
+    const { id } = await CreatePayment(request, paymentKey);
+    await DeleteCustomer(customer.id, key());
+    assert.equal((await CreatePayment(request, paymentKey)).id, id);
+    await assert.rejects(
+      () => CreatePayment(request, key()),
+      CustomerNotFoundError,
+    );
+  });
+
+  it("returns the session the key opened", async () => {
+    const customer = await CreateCustomer({}, key());
+    const sessionKey = key();
+    const request = {
+      amount: AMOUNT,
+      reference: reference(),
+      customer: customer.id,
+      successUrl: RETURN_URL,
+      cancelUrl: RETURN_URL,
+    };
+    const { id } = await CreateCheckoutSession(request, sessionKey);
+    await DeleteCustomer(customer.id, key());
+    assert.equal((await CreateCheckoutSession(request, sessionKey)).id, id);
   });
 });
 
