@@ -12,7 +12,12 @@ import {
   IsAdyenModification,
 } from "./adyen-types";
 import { IsDefinitiveRefusal, TranslateError } from "./errors";
-import { FindModification, StatusOf, WithModification } from "./ledger";
+import {
+  FindModification,
+  StatusOf,
+  WithAnswer,
+  WithModification,
+} from "./ledger";
 import {
   ChangePayment,
   LoadPayment,
@@ -80,10 +85,9 @@ async function submit(
       },
       IsAdyenModification,
     );
-    return await ChangePayment(record, (current) => {
-      const known = FindModification(current, id);
-      return known && WithModification(current, { ...known, pspReference });
-    });
+    return await ChangePayment(record, (current) =>
+      WithAnswer(current, id, pspReference),
+    );
   } catch (error) {
     if (!IsDefinitiveRefusal(error)) throw TranslateError(error);
     const refused = await refuse(record, modification);

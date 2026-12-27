@@ -15,6 +15,7 @@ import {
   FindModification,
   IsCanceled,
   IsPageOpen,
+  MadeElsewhere,
   StatusOf,
   ToPayment,
   ToRefund,
@@ -58,16 +59,14 @@ function modificationOf(
     ofKind.find((each) => each.pspReference === pspReference) ??
     unanswered.find((each) => notice.merchantReference.startsWith(each.id)) ??
     unanswered.find(
-      (each) => kind !== "refund" || each.value === notice.amount.value,
-    ) ?? {
-      id: HashId(record.account, kind, pspReference),
+      (each) => kind === "cancel" || each.value === notice.amount.value,
+    ) ??
+    MadeElsewhere(record, {
       kind,
       value: notice.amount.value,
       pspReference,
       state: "requested",
-      createdAt: Date.now(),
-      metadata: null,
-    }
+    })
   );
 }
 
