@@ -64,6 +64,7 @@ const FORBIDDEN = 403;
 const UNPROCESSABLE = 422;
 const ENROLLED_CARD = "4917610000000000";
 const TEST_PREFIX = "test_";
+const CAPTURE_FAILS = "capture failed";
 
 const REFUSALS = new Map([
   ["CARD_EXPIRED", { refusalReason: "Expired Card", refusalReasonCode: "6" }],
@@ -335,8 +336,12 @@ export class Platform {
     );
     if (refused) return { ...refused, pspReference, resultCode: "Refused" };
     payment.capturable = payment.amount.value;
-    if (this.isCapturedAtOnce(request))
+    if (this.isCapturedAtOnce(request)) {
       this.capture(payment, payment.amount.value);
+      if (holderName === CAPTURE_FAILS) {
+        this.report("CAPTURE_FAILED", pspReference);
+      }
+    }
     return {
       ...answers.payment,
       pspReference,
@@ -361,8 +366,6 @@ export class Platform {
   private capture(payment: SimPayment, value: number): void {
     payment.captured = value;
     payment.capturable = 0;
-    if (payment.holderName !== "capture failed") return;
-    this.report("CAPTURE_FAILED", payment.pspReference, value);
   }
 
   private store(request: JsonObject): JsonObject {
@@ -439,6 +442,9 @@ export class Platform {
       : payment.reference;
     const about = { ...payment, amount, pspReference, reference };
     this.notify(eventCode, about, id, reason);
+    if (operation === "capture" && payment.holderName === CAPTURE_FAILS) {
+      this.report("CAPTURE_FAILED", id, amount.value, pspReference);
+    }
     if (operation === "refund" && payment.holderName === "refund failed") {
       this.report("REFUND_FAILED", id, amount.value, pspReference);
     }
