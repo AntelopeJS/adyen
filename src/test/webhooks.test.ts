@@ -11,6 +11,10 @@ import {
   VerifyWebhook,
   WebhookVerificationError,
 } from "@antelopejs/interface-payment";
+import { Logging } from "@antelopejs/interface-core/logging";
+import eventLog, {
+  type Log,
+} from "@antelopejs/interface-core/logging/listener";
 
 import type { StandIn } from "./standin";
 import { NotificationBody, type NotificationFacts } from "./standin/webhooks";
@@ -28,6 +32,8 @@ import {
   CallsAbout,
   Charge,
   EventFor,
+  OpenSession,
+  PartsOf,
   RETURN_URL,
   RequireStandIn,
   SUITE_TIMEOUT,
@@ -297,6 +303,40 @@ describe("[adyen] refusals that change nothing", function () {
     const event = await deliver(NotificationBody(facts, HMAC_KEY));
     assert.equal(event, undefined);
     assert.equal((await GetPayment(payment.id)).status, "canceled");
+  });
+});
+
+describe("[adyen] late payments of a canceled session", function () {
+  this.timeout(SUITE_TIMEOUT);
+
+  it("warns when Adyen refuses to return the money", async function () {
+    const standIn = RequireStandIn(this);
+    const session = await OpenSession();
+    await CancelPayment(session.id, key());
+    standIn.platform.payHostedPage(session.redirectUrl, CARDS.approved);
+    await standIn.webhooks.idle();
+    const [late] = PartsOf(standIn, session.id);
+
+    const warnings: string[] = [];
+    const listen = ({ levelId, args }: Log) => {
+      if (levelId === Number(Logging.Level.WARN)) warnings.push(args.join(" "));
+    };
+    eventLog.register(listen);
+    try {
+      const facts = factsAbout(await GetPayment(session.id), {
+        eventCode: "CANCEL_OR_REFUND",
+        originalReference: late.pspReference,
+        isSuccess: false,
+        reason: "Insufficient in-process funds on account",
+      });
+      const event = await deliver(NotificationBody(facts, HMAC_KEY));
+      assert.equal(event, undefined);
+    } finally {
+      eventLog.unregister(listen);
+    }
+    assert.equal(warnings.length, 1);
+    assert.ok(warnings[0].includes(late.pspReference));
+    assert.ok(warnings[0].includes(session.id));
   });
 });
 

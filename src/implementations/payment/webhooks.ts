@@ -210,6 +210,7 @@ const openDispute: Reader = () => ({ type: "dispute.opened" });
 const READERS = new Map<string, Reader>([
   ["AUTHORISATION", readAuthorisation],
   ["CANCELLATION", readCancellation],
+  ["CANCEL_OR_REFUND", () => ({})],
   ["CAPTURE", readCapture],
   ["CAPTURE_FAILED", readFailedCapture],
   ["CHARGEBACK", openDispute],
@@ -277,6 +278,22 @@ function reportPart(record: PaymentRecord, notice: Notice): void {
   );
 }
 
+function wasCanceledUnpaid(record: PaymentRecord): boolean {
+  return record.modifications.some(
+    ({ kind, pspReference, state }) =>
+      kind === "cancel" && state === "succeeded" && !pspReference,
+  );
+}
+
+function reportRefusedReversal(record: PaymentRecord, notice: Notice): void {
+  const isRefused =
+    notice.eventCode === "CANCEL_OR_REFUND" && !notice.isSuccess;
+  if (!isRefused || !wasCanceledUnpaid(record)) return;
+  Logging.Warn(
+    `adyen: Adyen refused to reverse ${notice.originalReference}, which was paid after payment ${record._id} was canceled. The payer has not been refunded: return the money in the Customer Area`,
+  );
+}
+
 /**
  * What a payer paid with, once a notice says they did. Reversing one payment of
  * a paid order returns the whole order:
@@ -294,11 +311,7 @@ async function reverseIfCanceled(
   notice: Notice,
 ): Promise<void> {
   const payment = paidWith(record, notice);
-  if (!payment || !IsCanceled(record)) return;
-  const isCanceledHere = record.modifications.some(
-    ({ kind, pspReference }) => kind === "cancel" && !pspReference,
-  );
-  if (!isCanceledHere) return;
+  if (!payment || !wasCanceledUnpaid(record)) return;
   await Translating(() =>
     account.client.send(
       {
@@ -350,6 +363,7 @@ export async function VerifyWebhook(
   if (!found) return undefined;
   const { record, reading } = await apply(found, notice, read);
   reportPart(record, notice);
+  reportRefusedReversal(record, notice);
   await reverseIfCanceled(account, record, notice);
   const { type } = reading;
   if (!type) return undefined;
