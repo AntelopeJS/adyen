@@ -107,6 +107,22 @@ describe("[adyen] saved methods", function () {
     assert.deepEqual(await GetPayment(charge.id), charge);
   });
 
+  for (const resultCode of [
+    "ChallengeShopper",
+    "IdentifyShopper",
+    "PresentToShopper",
+  ]) {
+    it(`fails an off-session charge answered ${resultCode}, which only a payer could finish`, async function () {
+      const standIn = RequireStandIn(this);
+      const reply = { status: 200, body: { resultCode } };
+      standIn.server.injectFault({ kind: "reply", reply });
+      const charge = await Charge();
+      assert.equal(charge.status, "failed");
+      assert.equal(charge.failure?.code, "authentication_failed");
+      assert.equal(charge.failure?.providerCode, resultCode);
+    });
+  }
+
   it("refuses to charge one customer's card for another", async function () {
     const standIn = RequireStandIn(this);
     const { method } = await saveCard();

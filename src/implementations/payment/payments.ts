@@ -68,12 +68,12 @@ const FAILURE_BY_REFUSAL = new Map<string, PaymentFailureCode>([
   ["42", "authentication_failed"],
 ]);
 
-const ABSENT_PAYER: PaymentFailure = {
-  code: "authentication_failed",
-  message:
-    "Adyen asked the payer to act on an off-session payment, and no payer is present",
-  providerCode: "RedirectShopper",
-};
+const NEEDS_PAYER = new Set([
+  "ChallengeShopper",
+  "IdentifyShopper",
+  "PresentToShopper",
+  "RedirectShopper",
+]);
 
 interface Source {
   input: AdyenPayerInput;
@@ -190,6 +190,15 @@ function failureOf(answer: AdyenPayment): PaymentFailure {
   return failure;
 }
 
+function absentPayer(resultCode: string): PaymentFailure {
+  return {
+    code: "authentication_failed",
+    message:
+      "Adyen asked the payer to act on an off-session payment, and no payer is present",
+    providerCode: resultCode,
+  };
+}
+
 function savedBy(
   request: PaymentRequest,
   source: Source,
@@ -212,12 +221,14 @@ function outcomeOf(
     return { authorisation: state, failure: failureOf(answer) };
   }
   if (state) return { authorisation: state };
-  if (answer.action?.type !== REDIRECT || !answer.action.url) {
-    return { authorisation: "received" };
+  const { action, resultCode } = answer;
+  const redirectUrl = action?.type === REDIRECT ? action.url : undefined;
+  if (isOffSession && (redirectUrl || NEEDS_PAYER.has(resultCode))) {
+    return { authorisation: "refused", failure: absentPayer(resultCode) };
   }
-  return isOffSession
-    ? { authorisation: "refused", failure: ABSENT_PAYER }
-    : { authorisation: "open", redirectUrl: answer.action.url };
+  return redirectUrl
+    ? { authorisation: "open", redirectUrl }
+    : { authorisation: "received" };
 }
 
 function answered(
