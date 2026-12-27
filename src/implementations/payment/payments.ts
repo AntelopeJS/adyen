@@ -331,6 +331,7 @@ export async function CapturePayment(
   const sent = await Modify(account, record, {
     id: modification,
     kind: "capture",
+    amount,
     plan: (current) => ({
       value: captureValue(current, amount),
       state: "requested",

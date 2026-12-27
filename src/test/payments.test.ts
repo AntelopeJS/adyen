@@ -198,6 +198,26 @@ describe("[adyen] captures and refunds", function () {
     assert.equal(CallsAbout(standIn, "/captures", id).length, 1);
   });
 
+  it("refuses a capture or refund key already used for another amount", async () => {
+    const { id } = await Charge({ authorizeOnly: true });
+    const isReused = { providerCode: "idempotency_key_reused" };
+    const captureKey = key();
+    const capture = (value: number) =>
+      CapturePayment(id, captureKey, { value, currency: EUR });
+    await capture(1000);
+    await assert.rejects(() => capture(2000), isReused);
+
+    const refundKey = key();
+    const refund = (value: number) =>
+      RefundPayment(
+        { payment: id, amount: { value, currency: EUR } },
+        refundKey,
+      );
+    const { id: made } = await refund(700);
+    await assert.rejects(() => refund(900), isReused);
+    assert.equal((await refund(700)).id, made);
+  });
+
   it("adds up partial refunds, and lets two at once take the last of a payment only once", async () => {
     const { id } = await Charge();
     await Settled(id, "succeeded");

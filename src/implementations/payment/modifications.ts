@@ -1,11 +1,12 @@
 import { setTimeout as delay } from "node:timers/promises";
 import {
+  type Amount,
   InvalidPaymentStateError,
   PaymentNotFoundError,
 } from "@antelopejs/interface-payment";
 
 import type { Account } from "./accounts";
-import { AssertReplayable } from "./creation";
+import { AssertReplayable, AssertSameAmount } from "./creation";
 import { ModificationReference } from "./ids";
 import {
   type AdyenModificationFields,
@@ -41,6 +42,8 @@ type Plan = Pick<Modification, "value" | "state"> &
 export interface ModificationRequest {
   id: string;
   kind: ModificationKind;
+  /** What the caller asked for. Without one, a replay keeps the first amount. */
+  amount?: Amount;
   plan: (current: PaymentRecord) => Plan;
   fields: (planned: Modification) => AdyenModificationFields;
 }
@@ -113,7 +116,13 @@ export async function Modify(
     );
   }
   const reserved = await ChangePayment(record, (current) => {
-    if (FindModification(current, id)) return undefined;
+    const known = FindModification(current, id);
+    if (known) {
+      const { currency } = current.amount;
+      const made = { value: known.value, currency };
+      if (request.amount) AssertSameAmount(made, request.amount);
+      return undefined;
+    }
     const planned: Modification = {
       id,
       kind,

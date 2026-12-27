@@ -63,6 +63,7 @@ export async function RefundPayment(
   const refunded = await Modify(account, record, {
     id,
     kind: "refund",
+    amount: request.amount,
     plan: (current) => ({
       value: refundValue(current, request),
       state: "requested",
