@@ -215,6 +215,23 @@ describe("[adyen] captures and refunds", function () {
     assert.equal(refused[0].reason.name, "InvalidPaymentStateError");
   });
 
+  for (const authorizeOnly of [false, true]) {
+    const captured = authorizeOnly ? "a requested" : "an automatic";
+    it(`fails a payment once the scheme rejects ${captured} capture`, async function () {
+      const standIn = RequireStandIn(this);
+      const { id } = await Charge({
+        authorizeOnly,
+        paymentMethod: ComponentState(CARDS.captureFails),
+      });
+      if (authorizeOnly) await CapturePayment(id, key());
+      await standIn.webhooks.idle();
+      const failed = await GetPayment(id);
+      assert.equal(failed.status, "failed");
+      assert.equal(failed.failure?.providerCode, "CAPTURE_FAILED");
+      assert.equal(failed.amountCaptured.value, 0);
+    });
+  }
+
   it("gives back what a refund the scheme rejected had taken", async function () {
     RequireStandIn(this);
     const { id } = await Charge({
