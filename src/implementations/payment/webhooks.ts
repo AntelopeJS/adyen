@@ -15,6 +15,7 @@ import {
   FindModification,
   IsCanceled,
   IsPageOpen,
+  MadeElsewhere,
   StatusOf,
   ToPayment,
   ToRefund,
@@ -58,16 +59,14 @@ function modificationOf(
     ofKind.find((each) => each.pspReference === pspReference) ??
     unanswered.find((each) => notice.merchantReference.startsWith(each.id)) ??
     unanswered.find(
-      (each) => kind !== "refund" || each.value === notice.amount.value,
-    ) ?? {
-      id: HashId(record.account, kind, pspReference),
+      (each) => kind === "cancel" || each.value === notice.amount.value,
+    ) ??
+    MadeElsewhere(record, {
       kind,
       value: notice.amount.value,
       pspReference,
       state: "requested",
-      createdAt: Date.now(),
-      metadata: null,
-    }
+    })
   );
 }
 
@@ -114,7 +113,7 @@ function readAuthorisation(record: PaymentRecord, notice: Notice): Reading {
       ? {}
       : { change: { pspReference } };
   }
-  if (record.isHosted) return {};
+  if (record.isHosted || IsCanceled(record)) return {};
   const change = Authorisation(record, "refused", { pspReference });
   const isRefused = Boolean(change) || record.authorisation === "refused";
   return isRefused ? { change, type: "payment.failed" } : {};
@@ -148,16 +147,24 @@ function readClosedOrder(record: PaymentRecord, notice: Notice): Reading {
     : readClosedOffer(record);
 }
 
+/** A refused capture or cancel is news only while the funds are still held. */
+function readRefusal(
+  record: PaymentRecord,
+  kind: ModificationKind,
+  notice: Notice,
+): Reading {
+  const { change } = settle(record, kind, notice, "refused");
+  const isHeld = StatusOf({ ...record, ...change }) === "authorized";
+  return isHeld ? { change, type: "payment.authorized" } : { change };
+}
+
 function readCapture(record: PaymentRecord, notice: Notice): Reading {
   return notice.isSuccess
     ? {
         change: settle(record, "capture", notice, "succeeded").change,
         type: "payment.succeeded",
       }
-    : {
-        change: settle(record, "capture", notice, "refused").change,
-        type: "payment.authorized",
-      };
+    : readRefusal(record, "capture", notice);
 }
 
 function readFailedCapture(record: PaymentRecord, notice: Notice): Reading {
@@ -173,10 +180,7 @@ function readCancellation(record: PaymentRecord, notice: Notice): Reading {
         change: settle(record, "cancel", notice, "succeeded").change,
         type: "payment.canceled",
       }
-    : {
-        change: settle(record, "cancel", notice, "refused").change,
-        type: "payment.authorized",
-      };
+    : readRefusal(record, "cancel", notice);
 }
 
 function readExpiry(record: PaymentRecord, notice: Notice): Reading {
@@ -206,6 +210,7 @@ const openDispute: Reader = () => ({ type: "dispute.opened" });
 const READERS = new Map<string, Reader>([
   ["AUTHORISATION", readAuthorisation],
   ["CANCELLATION", readCancellation],
+  ["CANCEL_OR_REFUND", () => ({})],
   ["CAPTURE", readCapture],
   ["CAPTURE_FAILED", readFailedCapture],
   ["CHARGEBACK", openDispute],
@@ -273,6 +278,22 @@ function reportPart(record: PaymentRecord, notice: Notice): void {
   );
 }
 
+function wasCanceledUnpaid(record: PaymentRecord): boolean {
+  return record.modifications.some(
+    ({ kind, pspReference, state }) =>
+      kind === "cancel" && state === "succeeded" && !pspReference,
+  );
+}
+
+function reportRefusedReversal(record: PaymentRecord, notice: Notice): void {
+  const isRefused =
+    notice.eventCode === "CANCEL_OR_REFUND" && !notice.isSuccess;
+  if (!isRefused || !wasCanceledUnpaid(record)) return;
+  Logging.Warn(
+    `adyen: Adyen refused to reverse ${notice.originalReference}, which was paid after payment ${record._id} was canceled. The payer has not been refunded: return the money in the Customer Area`,
+  );
+}
+
 /**
  * What a payer paid with, once a notice says they did. Reversing one payment of
  * a paid order returns the whole order:
@@ -290,11 +311,7 @@ async function reverseIfCanceled(
   notice: Notice,
 ): Promise<void> {
   const payment = paidWith(record, notice);
-  if (!payment || !IsCanceled(record)) return;
-  const isCanceledHere = record.modifications.some(
-    ({ kind, pspReference }) => kind === "cancel" && !pspReference,
-  );
-  if (!isCanceledHere) return;
+  if (!payment || !wasCanceledUnpaid(record)) return;
   await Translating(() =>
     account.client.send(
       {
@@ -346,6 +363,7 @@ export async function VerifyWebhook(
   if (!found) return undefined;
   const { record, reading } = await apply(found, notice, read);
   reportPart(record, notice);
+  reportRefusedReversal(record, notice);
   await reverseIfCanceled(account, record, notice);
   const { type } = reading;
   if (!type) return undefined;

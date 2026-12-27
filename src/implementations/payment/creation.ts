@@ -12,6 +12,7 @@ import {
   ChangePayment,
   type CustomerRecord,
   LoadCustomer,
+  LoadPayment,
   OpenPayment,
   type PaymentChange,
   type PaymentRecord,
@@ -71,16 +72,36 @@ export function AssertReplayable(createdAt: number): void {
   );
 }
 
-function assertSameRequest(record: PaymentRecord, draft: PaymentDraft): void {
+export function AssertSameAmount(known: Amount, asked: Amount): void {
   const isSame =
-    record.reference === draft.reference &&
-    record.amount.value === draft.amount.value &&
-    record.amount.currency === draft.amount.currency;
-  if (isSame) return;
-  throw new PaymentError(
-    "This idempotency key was already used for another payment",
+    known.value === asked.value &&
+    known.currency === asked.currency.toUpperCase();
+  if (!isSame) throw reusedKey("amount");
+}
+
+function reusedKey(what: "amount" | "payment"): PaymentError {
+  return new PaymentError(
+    `This idempotency key was already used for another ${what}`,
     "idempotency_key_reused",
   );
+}
+
+function assertSameRequest(record: PaymentRecord, draft: PaymentDraft): void {
+  AssertSameAmount(record.amount, draft.amount);
+  if (record.reference !== draft.reference) throw reusedKey("payment");
+}
+
+/**
+ * What a replayed key already made. It is looked up before the customer, who may
+ * have been deleted since.
+ */
+export async function FindAnswered(
+  draft: PaymentDraft,
+): Promise<PaymentRecord | undefined> {
+  const record = await LoadPayment(draft.account, draft._id);
+  if (!record) return undefined;
+  assertSameRequest(record, draft);
+  return record.authorisation === "unanswered" ? undefined : record;
 }
 
 export async function CreateOnce(

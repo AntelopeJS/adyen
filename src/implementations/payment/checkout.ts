@@ -11,7 +11,13 @@ import { Authorisation, StatusOf } from "./ledger";
 import { type Account, GetAccount } from "./accounts";
 import { type AdyenHostedPage, IsAdyenSession } from "./adyen-types";
 import { LoadPayment, type PaymentRecord } from "./records";
-import { CommonFields, CreateOnce, DraftOf, RequireCustomer } from "./creation";
+import {
+  CommonFields,
+  CreateOnce,
+  DraftOf,
+  FindAnswered,
+  RequireCustomer,
+} from "./creation";
 
 /** Languages whose likeliest region is not the one the contract means, or that Adyen names otherwise. */
 const LOCALE_EXCEPTIONS: Partial<Record<PaymentLocale, string>> = {
@@ -74,10 +80,12 @@ export async function CreateCheckoutSession(
     throw new PaymentError("savePaymentMethod requires a customer");
   }
   const account = GetAccount(provider);
+  const draft = DraftOf(account, request, idempotencyKey, true);
+  const opened = await FindAnswered(draft);
+  if (opened) return toSession(opened);
   const customer = request.customer
     ? await RequireCustomer(account, request.customer)
     : undefined;
-  const draft = DraftOf(account, request, idempotencyKey, true);
   const body = {
     ...CommonFields(account, draft, customer),
     ...hostedFields(account, request),

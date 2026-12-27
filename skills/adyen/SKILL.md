@@ -74,7 +74,12 @@ the module first verified the event, because Adyen does not sign its date.
 - `PaymentError` `000` with status 401 in production: a test key, or no
   `liveUrlPrefix`.
 - `failure.providerCode` is Adyen's `refusalReasonCode` (12 not enough balance,
-  6 expired card, …). A decline learned from a webhook has none.
+  6 expired card, …). A decline learned from a webhook has none. An off-session
+  charge that needs the payer carries Adyen's `resultCode` instead.
+- `idempotency_key_reused`: the key already made a payment, capture or refund of
+  another amount.
+- A logged "refused to reverse" warning: a payer paid after the cancel and still
+  has to be refunded in the Customer Area.
 
 ## Testing
 

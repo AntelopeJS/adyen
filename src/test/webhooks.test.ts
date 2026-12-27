@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   CancelPayment,
+  CapturePayment,
   CreateCheckoutSession,
   GetPayment,
   GetRefund,
@@ -9,6 +11,10 @@ import {
   VerifyWebhook,
   WebhookVerificationError,
 } from "@antelopejs/interface-payment";
+import { Logging } from "@antelopejs/interface-core/logging";
+import eventLog, {
+  type Log,
+} from "@antelopejs/interface-core/logging/listener";
 
 import type { StandIn } from "./standin";
 import { NotificationBody, type NotificationFacts } from "./standin/webhooks";
@@ -26,6 +32,8 @@ import {
   CallsAbout,
   Charge,
   EventFor,
+  OpenSession,
+  PartsOf,
   RETURN_URL,
   RequireStandIn,
   SUITE_TIMEOUT,
@@ -34,6 +42,8 @@ import {
   key,
   reference,
 } from "./support";
+
+const IN_FLIGHT_MS = 400;
 
 function deliver(body: string, provider?: string) {
   return VerifyWebhook({ body: Buffer.from(body), headers: {} }, provider);
@@ -162,6 +172,171 @@ describe("[adyen] webhook signatures", function () {
     assert.equal(event?.type, "dispute.opened");
     assert.ok(!JSON.stringify(event).includes("FORGED"));
     assert.ok(event && event.createdAt >= payment.createdAt);
+  });
+});
+
+describe("[adyen] webhooks that overtake an answer", function () {
+  this.timeout(SUITE_TIMEOUT);
+
+  it("keeps a refund made elsewhere apart from one of the same amount in flight", async function () {
+    const standIn = RequireStandIn(this);
+    const payment = await Charge();
+    await standIn.webhooks.idle();
+    const amount = { value: 700, currency: "EUR" };
+    const release = standIn.webhooks.hold();
+    standIn.server.latencyMs = IN_FLIGHT_MS;
+    try {
+      const own = RefundPayment({ payment: payment.id, amount }, key());
+      await delay(IN_FLIGHT_MS / 2);
+      const elsewhere = factsAbout(payment, { eventCode: "REFUND", amount });
+      await deliver(NotificationBody(elsewhere, HMAC_KEY));
+      const { id } = await own;
+      assert.equal((await GetRefund(id)).status, "pending");
+      release();
+      await standIn.webhooks.idle();
+      assert.equal((await GetRefund(id)).status, "succeeded");
+      assert.equal((await GetPayment(payment.id)).amountRefunded.value, 1400);
+    } finally {
+      standIn.server.latencyMs = 0;
+      release();
+    }
+  });
+
+  it("gives each of two equal refunds its own outcome when the webhooks come first", async function () {
+    const standIn = RequireStandIn(this);
+    const payment = await Charge();
+    await standIn.webhooks.idle();
+    const amount = { value: 700, currency: "EUR" };
+    const refund = (pspReference: string) => {
+      const body = { pspReference, status: "received" };
+      const reply = { status: 201, body };
+      standIn.server.injectFault({ kind: "reply", reply });
+      return RefundPayment({ payment: payment.id, amount }, key());
+    };
+    standIn.server.latencyMs = IN_FLIGHT_MS;
+    try {
+      const first = refund("SUITE00000000011");
+      await delay(IN_FLIGHT_MS / 4);
+      const second = refund("SUITE00000000012");
+      await delay(IN_FLIGHT_MS / 4);
+      for (const [pspReference, isSuccess] of [
+        ["SUITE00000000012", true],
+        ["SUITE00000000011", false],
+      ] as const) {
+        const facts = factsAbout(payment, {
+          eventCode: "REFUND",
+          amount,
+          pspReference,
+          isSuccess,
+        });
+        await deliver(NotificationBody(facts, HMAC_KEY));
+      }
+      const [refused, made] = await Promise.all([first, second]);
+      assert.equal((await GetRefund(refused.id)).status, "failed");
+      assert.equal((await GetRefund(made.id)).status, "succeeded");
+    } finally {
+      standIn.server.latencyMs = 0;
+      standIn.server.clearFaults();
+    }
+  });
+
+  it("counts a partial capture made elsewhere for its own amount", async function () {
+    const standIn = RequireStandIn(this);
+    const payment = await Charge({ authorizeOnly: true });
+    await standIn.webhooks.idle();
+    const pspReference = "SUITE00000000013";
+    const reply = { status: 201, body: { pspReference, status: "received" } };
+    standIn.server.injectFault({ kind: "reply", reply });
+    standIn.server.latencyMs = IN_FLIGHT_MS;
+    try {
+      const own = CapturePayment(payment.id, key()).catch(() => undefined);
+      await delay(IN_FLIGHT_MS / 2);
+      const amount = { value: 1000, currency: "EUR" };
+      const elsewhere = factsAbout(payment, { eventCode: "CAPTURE", amount });
+      await deliver(NotificationBody(elsewhere, HMAC_KEY));
+      const refusal = factsAbout(payment, {
+        eventCode: "CAPTURE",
+        pspReference,
+        isSuccess: false,
+        reason: "Insufficient balance on payment",
+      });
+      await deliver(NotificationBody(refusal, HMAC_KEY));
+      await own;
+      const { amountCaptured } = await GetPayment(payment.id);
+      assert.equal(amountCaptured.value, 1000);
+    } finally {
+      standIn.server.latencyMs = 0;
+      standIn.server.clearFaults();
+    }
+  });
+});
+
+describe("[adyen] refusals that change nothing", function () {
+  this.timeout(SUITE_TIMEOUT);
+
+  it("reports no held funds when a refused cancel or capture follows a capture", async function () {
+    RequireStandIn(this);
+    const payment = await Charge({ authorizeOnly: true });
+    await CapturePayment(payment.id, key());
+    for (const eventCode of ["CANCELLATION", "CAPTURE"] as const) {
+      const facts = factsAbout(payment, {
+        eventCode,
+        pspReference: `SUITE-${eventCode}`,
+        isSuccess: false,
+        reason: "Insufficient balance on payment",
+      });
+      const event = await deliver(NotificationBody(facts, HMAC_KEY));
+      assert.equal(event, undefined, eventCode);
+    }
+    assert.equal((await GetPayment(payment.id)).status, "succeeded");
+  });
+
+  it("reports no failure for a refusal that follows a cancel", async function () {
+    RequireStandIn(this);
+    const payment = await Charge({
+      paymentMethod: ComponentState(CARDS.enrolled),
+      offSession: false,
+      returnUrl: RETURN_URL,
+    });
+    await CancelPayment(payment.id, key());
+    const facts = factsAbout(payment, { isSuccess: false, reason: "Refused" });
+    const event = await deliver(NotificationBody(facts, HMAC_KEY));
+    assert.equal(event, undefined);
+    assert.equal((await GetPayment(payment.id)).status, "canceled");
+  });
+});
+
+describe("[adyen] late payments of a canceled session", function () {
+  this.timeout(SUITE_TIMEOUT);
+
+  it("warns when Adyen refuses to return the money", async function () {
+    const standIn = RequireStandIn(this);
+    const session = await OpenSession();
+    await CancelPayment(session.id, key());
+    standIn.platform.payHostedPage(session.redirectUrl, CARDS.approved);
+    await standIn.webhooks.idle();
+    const [late] = PartsOf(standIn, session.id);
+
+    const warnings: string[] = [];
+    const listen = ({ levelId, args }: Log) => {
+      if (levelId === Number(Logging.Level.WARN)) warnings.push(args.join(" "));
+    };
+    eventLog.register(listen);
+    try {
+      const facts = factsAbout(await GetPayment(session.id), {
+        eventCode: "CANCEL_OR_REFUND",
+        originalReference: late.pspReference,
+        isSuccess: false,
+        reason: "Insufficient in-process funds on account",
+      });
+      const event = await deliver(NotificationBody(facts, HMAC_KEY));
+      assert.equal(event, undefined);
+    } finally {
+      eventLog.unregister(listen);
+    }
+    assert.equal(warnings.length, 1);
+    assert.ok(warnings[0].includes(late.pspReference));
+    assert.ok(warnings[0].includes(session.id));
   });
 });
 

@@ -6,7 +6,7 @@ import {
   type RefundStatus,
 } from "@antelopejs/interface-payment";
 
-import { ModificationReference } from "./ids";
+import { HashId, ModificationReference } from "./ids";
 import type {
   AuthorisationState,
   Modification,
@@ -178,6 +178,56 @@ export function WithModification(
       each.id === next.id ? kept : each,
     ),
   };
+}
+
+/** A modification Adyen reported and this module did not ask for. */
+export function MadeElsewhere(
+  record: PaymentRecord,
+  facts: Pick<Modification, "kind" | "state" | "value"> & {
+    pspReference: string;
+  },
+): Modification {
+  return {
+    ...facts,
+    id: HashId(record.account, facts.kind, facts.pspReference),
+    createdAt: Date.now(),
+    metadata: null,
+  };
+}
+
+/**
+ * Sets the reference Adyen answered a modification with. A webhook that came
+ * before the answer was matched by its amount, so it may have settled the wrong
+ * modification: what each reference settled moves to the one that owns it.
+ */
+export function WithAnswer(
+  record: PaymentRecord,
+  id: string,
+  pspReference: string,
+): PaymentChange | undefined {
+  const own = FindModification(record, id);
+  if (!own || own.pspReference === pspReference) return undefined;
+  const { kind, value } = own;
+  const holder = record.modifications.find(
+    (each) => each.kind === kind && each.pspReference === pspReference,
+  );
+  const isElsewhere = holder?.id === HashId(record.account, kind, pspReference);
+  const unsettled = own.pspReference ? "requested" : own.state;
+  const answered = { ...own, pspReference, state: holder?.state ?? unsettled };
+  const modifications = record.modifications
+    .filter((each) => !isElsewhere || each !== holder)
+    .map((each) => {
+      if (each === own) return answered;
+      if (each !== holder) return each;
+      return { ...each, pspReference: own.pspReference, state: own.state };
+    });
+  if (own.pspReference && (!holder || isElsewhere)) {
+    const { pspReference: displaced, state } = own;
+    modifications.push(
+      MadeElsewhere(record, { kind, value, state, pspReference: displaced }),
+    );
+  }
+  return { modifications };
 }
 
 function failureOf(record: PaymentRecord): PaymentFailure {
