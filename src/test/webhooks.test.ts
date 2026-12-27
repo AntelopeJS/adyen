@@ -265,6 +265,41 @@ describe("[adyen] webhooks that overtake an answer", function () {
   });
 });
 
+describe("[adyen] refusals that change nothing", function () {
+  this.timeout(SUITE_TIMEOUT);
+
+  it("reports no held funds when a refused cancel or capture follows a capture", async function () {
+    RequireStandIn(this);
+    const payment = await Charge({ authorizeOnly: true });
+    await CapturePayment(payment.id, key());
+    for (const eventCode of ["CANCELLATION", "CAPTURE"] as const) {
+      const facts = factsAbout(payment, {
+        eventCode,
+        pspReference: `SUITE-${eventCode}`,
+        isSuccess: false,
+        reason: "Insufficient balance on payment",
+      });
+      const event = await deliver(NotificationBody(facts, HMAC_KEY));
+      assert.equal(event, undefined, eventCode);
+    }
+    assert.equal((await GetPayment(payment.id)).status, "succeeded");
+  });
+
+  it("reports no failure for a refusal that follows a cancel", async function () {
+    RequireStandIn(this);
+    const payment = await Charge({
+      paymentMethod: ComponentState(CARDS.enrolled),
+      offSession: false,
+      returnUrl: RETURN_URL,
+    });
+    await CancelPayment(payment.id, key());
+    const facts = factsAbout(payment, { isSuccess: false, reason: "Refused" });
+    const event = await deliver(NotificationBody(facts, HMAC_KEY));
+    assert.equal(event, undefined);
+    assert.equal((await GetPayment(payment.id)).status, "canceled");
+  });
+});
+
 describe("[adyen] webhook deliveries", function () {
   this.timeout(SUITE_TIMEOUT);
 

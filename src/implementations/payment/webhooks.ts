@@ -113,7 +113,7 @@ function readAuthorisation(record: PaymentRecord, notice: Notice): Reading {
       ? {}
       : { change: { pspReference } };
   }
-  if (record.isHosted) return {};
+  if (record.isHosted || IsCanceled(record)) return {};
   const change = Authorisation(record, "refused", { pspReference });
   const isRefused = Boolean(change) || record.authorisation === "refused";
   return isRefused ? { change, type: "payment.failed" } : {};
@@ -147,16 +147,24 @@ function readClosedOrder(record: PaymentRecord, notice: Notice): Reading {
     : readClosedOffer(record);
 }
 
+/** A refused capture or cancel is news only while the funds are still held. */
+function readRefusal(
+  record: PaymentRecord,
+  kind: ModificationKind,
+  notice: Notice,
+): Reading {
+  const { change } = settle(record, kind, notice, "refused");
+  const isHeld = StatusOf({ ...record, ...change }) === "authorized";
+  return isHeld ? { change, type: "payment.authorized" } : { change };
+}
+
 function readCapture(record: PaymentRecord, notice: Notice): Reading {
   return notice.isSuccess
     ? {
         change: settle(record, "capture", notice, "succeeded").change,
         type: "payment.succeeded",
       }
-    : {
-        change: settle(record, "capture", notice, "refused").change,
-        type: "payment.authorized",
-      };
+    : readRefusal(record, "capture", notice);
 }
 
 function readFailedCapture(record: PaymentRecord, notice: Notice): Reading {
@@ -172,10 +180,7 @@ function readCancellation(record: PaymentRecord, notice: Notice): Reading {
         change: settle(record, "cancel", notice, "succeeded").change,
         type: "payment.canceled",
       }
-    : {
-        change: settle(record, "cancel", notice, "refused").change,
-        type: "payment.authorized",
-      };
+    : readRefusal(record, "cancel", notice);
 }
 
 function readExpiry(record: PaymentRecord, notice: Notice): Reading {
