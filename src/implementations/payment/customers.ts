@@ -9,7 +9,7 @@ import {
 import { RequireCustomer } from "./creation";
 import { type Account, GetAccount, NewId } from "./accounts";
 import { Translating, TranslatingMethod } from "./errors";
-import { MethodId, ParseMethodId } from "./ids";
+import { CUSTOMER_PREFIX, MethodId, ParseMethodId } from "./ids";
 import {
   type CustomerRecord,
   EraseCustomer,
@@ -24,7 +24,6 @@ import {
 
 const CARD = "scheme";
 const CENTURY = 2000;
-const CUSTOMER_PREFIX = "cus_";
 const STORED_METHODS = "/storedPaymentMethods";
 
 /** https://docs.adyen.com/payment-methods/payment-method-types. */

@@ -42,6 +42,12 @@ const CARD = "scheme";
 const REDIRECT = "redirect";
 
 /**
+ * What an error calls a method that has no identifier. The text of
+ * `paymentMethod` may be the payer's `state.data`, which must not reach a log.
+ */
+const UNNAMED_METHOD = "the paymentMethod of this request";
+
+/**
  * Adyen's schema requires a `returnUrl` on every payment, and an off-session
  * charge has none to give: nobody is there to be redirected.
  */
@@ -122,7 +128,10 @@ function sourceOf(request: PaymentRequest): Source {
   const saved = ParseMethodId(method);
   const isOwn = !request.customer || request.customer === saved?.customer;
   if (!saved || !isOwn) {
-    throw new CustomerNotFoundError(method, "payment method");
+    throw new CustomerNotFoundError(
+      saved ? method : UNNAMED_METHOD,
+      "payment method",
+    );
   }
   return {
     input: {
@@ -285,8 +294,9 @@ export async function CreatePayment(
     returnUrl: request.returnUrl ?? UNVISITED_RETURN_URL,
     redirectToIssuerMethod: "GET",
   };
+  const methodName = source.saved ? MethodId(source.saved) : UNNAMED_METHOD;
   const record = await CreateOnce(draft, async ({ _id }) => {
-    const answer = await TranslatingMethod(request.paymentMethod ?? "", () =>
+    const answer = await TranslatingMethod(methodName, () =>
       account.client.send(
         { method: "POST", path: "/payments", body, idempotencyKey: _id },
         IsAdyenPayment,

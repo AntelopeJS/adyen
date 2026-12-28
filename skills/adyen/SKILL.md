@@ -79,6 +79,9 @@ the module first verified the event, because Adyen does not sign its date.
   charge that needs the payer carries Adyen's `resultCode` instead.
 - `idempotency_key_reused`: the key already made a payment, capture or refund of
   another amount.
+- `No such payment method: the paymentMethod of this request`: Adyen did not find
+  the method, or `paymentMethod` is neither a saved method's identifier nor plain
+  `JSON.stringify(state.data)`, for example because it was encoded twice.
 - A logged "refused to reverse" warning: a payer paid after the cancel and still
   has to be refunded in the Customer Area.
 
