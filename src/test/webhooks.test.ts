@@ -306,6 +306,64 @@ describe("[adyen] refusals that change nothing", function () {
   });
 });
 
+describe("[adyen] refusals of a pending hosted payment", function () {
+  this.timeout(SUITE_TIMEOUT);
+
+  const HOUR_MS = 60 * 60 * 1000;
+  const PENDING_ATTEMPT = "SUITE0000PENDING";
+
+  async function pendingOnPage(standIn: StandIn, expiresIn: number) {
+    const expiresAt = new Date(Date.now() + expiresIn).toISOString();
+    const body = { id: "CS1", url: RETURN_URL, expiresAt };
+    const reply = { status: 201, body };
+    standIn.server.injectFault({ kind: "reply", reply });
+    const { id } = await OpenSession();
+    const payment = await GetPayment(id);
+    const facts = factsAbout(payment, {
+      eventCode: "PENDING",
+      pspReference: PENDING_ATTEMPT,
+    });
+    const event = await deliver(NotificationBody(facts, HMAC_KEY));
+    assert.equal(event?.payment?.status, "pending");
+    return payment;
+  }
+
+  function refuse(payment: Payment, pspReference: string) {
+    const facts = factsAbout(payment, {
+      pspReference,
+      isSuccess: false,
+      reason: "Refused",
+    });
+    return deliver(NotificationBody(facts, HMAC_KEY));
+  }
+
+  it("fails the payment once its page has expired, and repeats the event of a repeated delivery", async function () {
+    const payment = await pendingOnPage(RequireStandIn(this), -HOUR_MS);
+    const event = await refuse(payment, PENDING_ATTEMPT);
+    assert.equal(event?.type, "payment.failed");
+    assert.equal(event.payment?.status, "failed");
+    assert.deepEqual(await refuse(payment, PENDING_ATTEMPT), event);
+    assert.equal((await GetPayment(payment.id)).status, "failed");
+  });
+
+  const STILL_PAYABLE = [
+    { what: "its page is open", expiresIn: HOUR_MS, refused: PENDING_ATTEMPT },
+    {
+      what: "the refusal is of an earlier attempt",
+      expiresIn: -HOUR_MS,
+      refused: "SUITE0000EARLIER",
+    },
+  ];
+
+  for (const { what, expiresIn, refused } of STILL_PAYABLE) {
+    it(`leaves the payment pending while ${what}`, async function () {
+      const payment = await pendingOnPage(RequireStandIn(this), expiresIn);
+      assert.equal(await refuse(payment, refused), undefined);
+      assert.equal((await GetPayment(payment.id)).status, "pending");
+    });
+  }
+});
+
 describe("[adyen] late payments of a canceled session", function () {
   this.timeout(SUITE_TIMEOUT);
 

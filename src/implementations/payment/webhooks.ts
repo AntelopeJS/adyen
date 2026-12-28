@@ -45,6 +45,8 @@ interface Settlement {
   settled: string;
 }
 
+const PENDING = "payment.pending";
+
 function modificationOf(
   record: PaymentRecord,
   kind: ModificationKind,
@@ -105,6 +107,18 @@ function readPaid(
   };
 }
 
+function canStillBePaid(record: PaymentRecord, notice: Notice): boolean {
+  if (!record.isHosted) return false;
+  const pendingAttempts = record.deliveries.filter(({ event }) =>
+    event.startsWith(PENDING),
+  );
+  return (
+    IsPageOpen(record) ||
+    pendingAttempts.length !== 1 ||
+    pendingAttempts[0].event !== eventId(PENDING, notice)
+  );
+}
+
 function readAuthorisation(record: PaymentRecord, notice: Notice): Reading {
   const { pspReference } = notice;
   if (notice.isSuccess) {
@@ -113,7 +127,7 @@ function readAuthorisation(record: PaymentRecord, notice: Notice): Reading {
       ? {}
       : { change: { pspReference } };
   }
-  if (record.isHosted || IsCanceled(record)) return {};
+  if (canStillBePaid(record, notice) || IsCanceled(record)) return {};
   const change = Authorisation(record, "refused", { pspReference });
   const isRefused = Boolean(change) || record.authorisation === "refused";
   return isRefused ? { change, type: "payment.failed" } : {};
@@ -124,7 +138,7 @@ function readPending(record: PaymentRecord, notice: Notice): Reading {
   const { pspReference } = notice;
   return {
     change: Authorisation(record, "received", { pspReference }),
-    type: "payment.pending",
+    type: PENDING,
   };
 }
 
