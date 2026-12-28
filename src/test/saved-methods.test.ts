@@ -164,6 +164,68 @@ describe("[adyen] saved methods", function () {
   });
 });
 
+describe("[adyen] errors about a payer's card", function () {
+  this.timeout(SUITE_TIMEOUT);
+
+  const PRIVATE = {
+    billingAddress: { street: "payer-secret" },
+    riskData: { clientData: "payer-secret" },
+  };
+  const NEW_CARD = JSON.stringify({
+    ...PRIVATE,
+    paymentMethod: { type: "scheme", encryptedCardNumber: "payer-secret" },
+  });
+
+  function missing(method: string) {
+    const message = `No such payment method: ${method}`;
+    return { name: "CustomerNotFoundError", message };
+  }
+
+  it("names a stored card that is gone by its identifier alone", async () => {
+    const { customer, method } = await saveCard();
+    await DetachPaymentMethod(method.id, key());
+    const storedPaymentMethodId = method.id.split(".").pop();
+    const paymentMethod = JSON.stringify({
+      ...PRIVATE,
+      paymentMethod: { type: "scheme", storedPaymentMethodId },
+    });
+    await assert.rejects(
+      () => Charge({ customer, paymentMethod }),
+      missing(method.id),
+    );
+  });
+
+  for (const status of [404, 422]) {
+    it(`leaves a new card out of the error when Adyen answers ${status}`, async function () {
+      const standIn = RequireStandIn(this);
+      const reply = { status, body: { errorCode: "800" } };
+      standIn.server.injectFault({ kind: "reply", reply });
+      await assert.rejects(
+        () => Charge({ paymentMethod: NEW_CARD }),
+        missing("the paymentMethod of this request"),
+      );
+    });
+  }
+
+  const MANGLED = [
+    { how: "encoded twice", paymentMethod: JSON.stringify(NEW_CARD) },
+    { how: "after a space", paymentMethod: ` ${NEW_CARD}` },
+    {
+      how: "with the dots of an identifier",
+      paymentMethod: ` ${NEW_CARD}.a.b`,
+    },
+  ];
+
+  for (const { how, paymentMethod } of MANGLED) {
+    it(`leaves a state.data sent ${how} out of the error`, async () => {
+      await assert.rejects(
+        () => Charge({ paymentMethod }),
+        missing("the paymentMethod of this request"),
+      );
+    });
+  }
+});
+
 describe("[adyen] replays after a customer is deleted", function () {
   this.timeout(SUITE_TIMEOUT);
 

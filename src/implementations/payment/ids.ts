@@ -6,6 +6,8 @@ const REFERENCE_LIMIT = 80;
 const SEPARATOR = "-";
 const METHOD_SEPARATOR = ".";
 
+export const CUSTOMER_PREFIX = "cus_";
+
 export function HashId(...parts: string[]): string {
   return createHash("sha256")
     .update(JSON.stringify(parts))
@@ -51,6 +53,7 @@ export function MethodId(method: SavedMethod): string {
 
 export function ParseMethodId(id: string): SavedMethod | undefined {
   const [customer, type, stored, ...rest] = id.split(METHOD_SEPARATOR);
-  if (!customer || !type || !stored || rest.length > 0) return undefined;
+  if (!customer?.startsWith(CUSTOMER_PREFIX)) return undefined;
+  if (!type || !stored || rest.length > 0) return undefined;
   return { customer, type, stored };
 }
