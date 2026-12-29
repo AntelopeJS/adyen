@@ -221,10 +221,15 @@ function savedBy(
 ): string | null {
   if (source.saved) return MethodId(source.saved);
   const stored = answer.additionalData?.["tokenization.storedPaymentMethodId"];
-  const isKnown =
-    request.savePaymentMethod && request.customer && source.type === CARD;
-  if (!isKnown || !IsText(stored)) return null;
-  return MethodId({ customer: request.customer ?? "", type: CARD, stored });
+  if (
+    !request.savePaymentMethod ||
+    !request.customer ||
+    source.type !== CARD ||
+    !stored
+  ) {
+    return null;
+  }
+  return MethodId({ customer: request.customer, type: CARD, stored });
 }
 
 function outcomeOf(

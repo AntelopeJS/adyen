@@ -83,7 +83,6 @@ export interface AdyenSession {
 
 export interface AdyenModification {
   pspReference: string;
-  status: string;
 }
 
 export interface AdyenStoredMethod {
@@ -143,7 +142,6 @@ export const IsAdyenSession = ObjectWith<AdyenSession>({
 
 export const IsAdyenModification = ObjectWith<AdyenModification>({
   pspReference: IsText,
-  status: IsText,
 });
 
 export const IsAdyenStoredMethods = ObjectWith<AdyenStoredMethods>({

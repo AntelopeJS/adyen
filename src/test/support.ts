@@ -6,11 +6,14 @@ import { type IncomingMessage, type Server, createServer } from "node:http";
 import {
   type CheckoutSession,
   CreateCheckoutSession,
+  CreateCustomer,
   CreatePayment,
   GetCheckoutSession,
   GetPayment,
+  ListPaymentMethods,
   type Payment,
   type PaymentEvent,
+  type PaymentMethod,
   type PaymentStatus,
   VerifyWebhook,
 } from "@antelopejs/interface-payment";
@@ -64,12 +67,38 @@ export async function WaitFor<T>(
   return value;
 }
 
-export function Settled(id: string, status: PaymentStatus): Promise<Payment> {
+export function Settled(
+  id: string,
+  status: PaymentStatus,
+  provider?: string,
+): Promise<Payment> {
   return WaitFor(
-    () => GetPayment(id),
+    () => GetPayment(id, provider),
     (payment) => payment.status === status,
     `payment ${id} reaches ${status}`,
   );
+}
+
+export async function SaveCard(
+  provider?: string,
+): Promise<{ customer: string; method: PaymentMethod }> {
+  const customer = await CreateCustomer({}, key(), provider);
+  const saving = await Charge(
+    {
+      customer: customer.id,
+      savePaymentMethod: true,
+      offSession: false,
+      returnUrl: RETURN_URL,
+    },
+    provider,
+  );
+  await Settled(saving.id, "succeeded", provider);
+  const [method] = await WaitFor(
+    () => ListPaymentMethods(customer.id, provider),
+    (methods) => methods.length > 0,
+    `customer ${customer.id} has a saved card`,
+  );
+  return { customer: customer.id, method };
 }
 
 type PaymentRequest = Parameters<typeof CreatePayment>[0];

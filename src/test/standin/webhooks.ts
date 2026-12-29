@@ -55,8 +55,11 @@ export function NotificationBody(
   hmacKey: string,
 ): string {
   const { isSuccess, eventCode, reason = "", ...rest } = facts;
-  const example: { reason: string; additionalData?: JsonObject } =
-    notifications[eventCode === "PENDING" ? "AUTHORISATION" : eventCode];
+  const example: {
+    additionalData?: JsonObject;
+    paymentMethod?: string;
+    operations?: string[];
+  } = notifications[eventCode === "PENDING" ? "AUTHORISATION" : eventCode];
   const additionalData = {
     ...example.additionalData,
     hmacSignature: sign(facts, hmacKey),

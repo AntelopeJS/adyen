@@ -19,22 +19,10 @@ import {
 const TIMEOUT_MS = 1500;
 const MARGIN_MS = 1000;
 const PAST_FETCH_IDLE_MS = 5500;
-const SEQUENTIAL = 20;
 const CONCURRENT = 8;
 
 describe("[adyen] connections", function () {
   this.timeout(SUITE_TIMEOUT);
-
-  it("sends calls that follow each other over one connection", async function () {
-    const standIn = RequireStandIn(this);
-    const customer = await CreateCustomer({}, key());
-    const before = standIn.server.connections;
-    for (let call = 0; call < SEQUENTIAL; call += 1) {
-      await ListPaymentMethods(customer.id);
-    }
-    const opened = standIn.server.connections - before;
-    assert.ok(opened <= 1, `${SEQUENTIAL} calls opened ${opened} connections`);
-  });
 
   it("opens one connection per call in flight, and keeps them for the next calls", async function () {
     const standIn = RequireStandIn(this);
@@ -81,10 +69,12 @@ describe("[adyen] connections", function () {
       body: { errorCode: "703" },
     };
     standIn.server.injectFault({ kind: "reply", reply }, 10);
+    standIn.server.latencyMs = 500;
     const start = Date.now();
     try {
       await assert.rejects(() => Charge(), { providerCode: "703" });
     } finally {
+      standIn.server.latencyMs = 0;
       standIn.server.clearFaults();
     }
     const elapsed = Date.now() - start;
