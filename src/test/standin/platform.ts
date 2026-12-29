@@ -39,14 +39,14 @@ interface SimSession {
   >;
 }
 
-interface SimRedirect {
-  request: JsonObject;
-}
-
-type StoredMethod =
-  (typeof answers.storedPaymentMethods.storedPaymentMethods)[number] & {
-    createdAt: string;
-  };
+type StoredMethod = typeof answers.storedPaymentMethod & {
+  id: string;
+  expiryMonth: string;
+  expiryYear: string;
+  lastFour: string;
+  shopperReference: string;
+  createdAt: string;
+};
 
 type Operation = "capture" | "cancel" | "refund" | "reversal";
 
@@ -114,9 +114,6 @@ function refuseMalformed(
 ): Reply | undefined {
   const { known, required } = requests[kind];
   const missing = required.find((field) => body[field] === undefined);
-  if (missing === "returnUrl") {
-    return { status: UNPROCESSABLE, body: answers.unprocessable };
-  }
   if (missing)
     return refusal("158", `Required field '${missing}' not provided`);
   const unknown = Object.keys(body).find((field) => !known.includes(field));
@@ -129,7 +126,7 @@ export class Platform {
   readonly payments = new Map<string, SimPayment>();
   isModificationReferenceEchoed = false;
   private readonly sessions = new Map<string, SimSession>();
-  private readonly redirects = new Map<string, SimRedirect>();
+  private readonly redirects = new Map<string, JsonObject>();
   private readonly stored = new Map<string, StoredMethod[]>();
 
   constructor(
@@ -155,10 +152,10 @@ export class Platform {
   }
 
   visitRedirect(id: string, isAuthenticated: boolean): boolean {
-    const redirect = this.redirects.get(id);
-    if (!redirect) return false;
+    const request = this.redirects.get(id);
+    if (!request) return false;
     this.redirects.delete(id);
-    this.decide(redirect.request, isAuthenticated ? undefined : "11");
+    this.decide(request, isAuthenticated ? undefined : "11");
     return true;
   }
 
@@ -298,9 +295,9 @@ export class Platform {
 
   private redirect(request: JsonObject): Reply {
     const id = newReference();
-    this.redirects.set(id, { request });
+    this.redirects.set(id, request);
     const url = `${this.origin()}/redirect/${id}`;
-    const action = { ...answers.redirect.action, method: "GET", url };
+    const action = { ...answers.redirect, method: "GET", url };
     return { status: 200, body: { resultCode: "RedirectShopper", action } };
   }
 
@@ -375,9 +372,8 @@ export class Platform {
       objectOf(request.paymentMethod);
     const plain = (field: JsonValue | undefined) =>
       textOf(field).replace(TEST_PREFIX, "");
-    const [example] = answers.storedPaymentMethods.storedPaymentMethods;
     const token: StoredMethod = {
-      ...example,
+      ...answers.storedPaymentMethod,
       id: newReference(),
       expiryMonth: plain(encryptedExpiryMonth),
       expiryYear: plain(encryptedExpiryYear).slice(-2),
@@ -451,10 +447,10 @@ export class Platform {
     return {
       status: CREATED,
       body: {
-        ...answers[operation],
         ...body,
         paymentPspReference: id,
         pspReference,
+        status: "received",
       },
     };
   }

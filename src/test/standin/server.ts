@@ -36,7 +36,6 @@ export interface RecordedCall extends Omit<Call, "query"> {
 
 export type Fault =
   | { kind: "reply"; reply: Reply }
-  | { kind: "drop" }
   | { kind: "hang" }
   | { kind: "trickle" }
   | { kind: "answer-lost" };
@@ -144,10 +143,6 @@ export class StandInServer {
       return;
     }
     const fault = this.faults.shift();
-    if (fault?.kind === "drop") {
-      request.socket.destroy();
-      return;
-    }
     if (fault?.kind === "hang") return;
     if (fault?.kind === "trickle") {
       trickle(response);

@@ -8,31 +8,28 @@ published rules. This page names the source of each one, all read on
 
 ## Fixtures
 
-Each body is copied from an example of the specification. The stand-in changes
-only the fields a request decides: identifiers, amounts, references, links,
-dates and signatures. The token in the `AUTHORISATION` example is a placeholder,
-because secret scanners take Adyen's example for a real one.
+Each fixture keeps the static fields from an example of the specification,
+leaving out fields the stand-in always sets for each request or delivery
+(identifiers, amounts, references, links, dates, reasons, outcomes and
+signatures). The token in the `AUTHORISATION` example is a placeholder, because
+secret scanners take Adyen's example for a real one.
 
-| Fixture                               | Source in `spec`                                                                                           |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `answers.json` `payment`              | `CheckoutService-v72.json`, example `post-payments-card-securedfields-200`                                 |
-| `answers.json` `redirect`             | same, example `post-payments-ideal-200`                                                                    |
-| `answers.json` `session`              | same, example `post-sessions-00.success-201`                                                               |
-| `answers.json` `capture`              | same, example `post-payments-paymentPspReference-captures-capture-201`                                     |
-| `answers.json` `cancel`               | same, example `post-payments-paymentPspReference-cancels-cancel-with-psp-reference-201`                    |
-| `answers.json` `refund`               | same, example `post-payments-paymentPspReference-refunds-refund-201`                                       |
-| `answers.json` `reversal`             | same, example `post-payments-paymentPspReference-reversals-reversal-201`                                   |
-| `answers.json` `storedPaymentMethods` | same, example `get-storedPaymentMethods-success-200`                                                       |
-| `answers.json` errors                 | same, examples `generic-400`, `generic-401`, `generic-403` and `generic-422`                               |
-| `requests.json`                       | same, the `required` and `properties` of each request schema, `PaymentRequest` to `PaymentReversalRequest` |
-| `notifications.json`                  | `Webhooks-v1.json`, the first example of each event code                                                   |
+| Fixture                              | Source in `spec`                                                                                           |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `answers.json` `payment`             | `CheckoutService-v72.json`, example `post-payments-card-securedfields-200`                                 |
+| `answers.json` `redirect`            | same, example `post-payments-ideal-200`                                                                    |
+| `answers.json` `session`             | same, example `post-sessions-00.success-201`                                                               |
+| `answers.json` `storedPaymentMethod` | same, example `get-storedPaymentMethods-success-200`                                                       |
+| `answers.json` errors                | same, examples `generic-400`, `generic-401`, `generic-403` and `generic-422`                               |
+| `requests.json`                      | same, the `required` and `properties` of each request schema, `PaymentRequest` to `PaymentReversalRequest` |
+| `notifications.json`                 | `Webhooks-v1.json`, the first example of each event code                                                   |
 
 ## HTTP
 
 | Behaviour                                                                                | Source                                                                                                                  |
 | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | 401 without the API key, 403 `901` for a merchant account the key does not cover         | `spec` `generic-401` and `generic-403`; [error-codes](https://docs.adyen.com/development-resources/error-codes)         |
-| 422 `158` for a missing field, `14_030` for a missing `returnUrl`                        | [error-codes](https://docs.adyen.com/development-resources/error-codes)                                                 |
+| 422 `158` for a missing field                                                            | [error-codes](https://docs.adyen.com/development-resources/error-codes)                                                 |
 | A replayed `idempotency-key` gets the first answer again, and only a POST takes one      | [api-idempotency](https://docs.adyen.com/development-resources/api-idempotency)                                         |
 | A key holds at most 64 characters                                                        | same page                                                                                                               |
 | 422 `704` with `transient-error: true` for a duplicate sent while the first is in flight | same page, "Transient errors"                                                                                           |

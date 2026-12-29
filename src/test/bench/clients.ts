@@ -15,8 +15,6 @@ type Connect = (baseUrl: string, timeoutMs: number) => Pay;
 
 const { RecurringProcessingModelEnum, ShopperInteractionEnum } =
   Types.checkout.PaymentRequest;
-const CAP = 8;
-const CAPPED = `module, at most ${CAP} calls at once`;
 
 function paymentBody(key: string) {
   return {
@@ -41,28 +39,6 @@ const payWithModule: Connect = (baseUrl, timeoutMs) => {
       IsAdyenPayment,
     );
     return answer.resultCode;
-  };
-};
-
-const payCapped: Connect = (baseUrl, timeoutMs) => {
-  const pay = payWithModule(baseUrl, timeoutMs);
-  const waiting: (() => void)[] = [];
-  let free = CAP;
-  return async (key) => {
-    if (free === 0) {
-      await new Promise<void>((resolve) => {
-        waiting.push(resolve);
-      });
-    } else {
-      free -= 1;
-    }
-    try {
-      return await pay(key);
-    } finally {
-      const next = waiting.shift();
-      if (next) next();
-      else free += 1;
-    }
   };
 };
 
@@ -109,16 +85,9 @@ function payWithLibrary(agentOptions: { keepAlive?: boolean }): Connect {
   };
 }
 
-const CLIENTS = new Map<string, Connect>([
+export const CLIENTS = new Map<string, Connect>([
   ["module", payWithModule],
-  [CAPPED, payCapped],
   ["fetch", payWithFetch],
   ["Adyen's library", payWithLibrary({})],
   ["Adyen's library, keepalive on", payWithLibrary({ keepAlive: true })],
 ]);
-
-export function ClientsFor(callers: number): Map<string, Connect> {
-  const clients = new Map(CLIENTS);
-  if (callers <= CAP) clients.delete(CAPPED);
-  return clients;
-}

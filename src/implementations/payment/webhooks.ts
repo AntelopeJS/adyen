@@ -172,13 +172,11 @@ function readRefusal(
   return isHeld ? { change, type: "payment.authorized" } : { change };
 }
 
-function readCapture(record: PaymentRecord, notice: Notice): Reading {
-  return notice.isSuccess
-    ? {
-        change: settle(record, "capture", notice, "succeeded").change,
-        type: "payment.succeeded",
-      }
-    : readRefusal(record, "capture", notice);
+function settled(kind: ModificationKind, type: PaymentEventType): Reader {
+  return (record, notice) =>
+    notice.isSuccess
+      ? { change: settle(record, kind, notice, "succeeded").change, type }
+      : readRefusal(record, kind, notice);
 }
 
 function readFailedCapture(record: PaymentRecord, notice: Notice): Reading {
@@ -186,15 +184,6 @@ function readFailedCapture(record: PaymentRecord, notice: Notice): Reading {
     change: settle(record, "capture", notice, "reversed").change,
     type: "payment.failed",
   };
-}
-
-function readCancellation(record: PaymentRecord, notice: Notice): Reading {
-  return notice.isSuccess
-    ? {
-        change: settle(record, "cancel", notice, "succeeded").change,
-        type: "payment.canceled",
-      }
-    : readRefusal(record, "cancel", notice);
 }
 
 function readExpiry(record: PaymentRecord, notice: Notice): Reading {
@@ -223,9 +212,9 @@ const openDispute: Reader = () => ({ type: "dispute.opened" });
 /** https://docs.adyen.com/development-resources/webhooks/webhook-types. */
 const READERS = new Map<string, Reader>([
   ["AUTHORISATION", readAuthorisation],
-  ["CANCELLATION", readCancellation],
+  ["CANCELLATION", settled("cancel", "payment.canceled")],
   ["CANCEL_OR_REFUND", () => ({})],
-  ["CAPTURE", readCapture],
+  ["CAPTURE", settled("capture", "payment.succeeded")],
   ["CAPTURE_FAILED", readFailedCapture],
   ["CHARGEBACK", openDispute],
   ["EXPIRE", readExpiry],
@@ -236,7 +225,7 @@ const READERS = new Map<string, Reader>([
   ["REFUND", refundReader()],
   ["REFUNDED_REVERSED", refundReader("reversed")],
   ["REFUND_FAILED", refundReader("reversed")],
-  ["TECHNICAL_CANCEL", readCancellation],
+  ["TECHNICAL_CANCEL", settled("cancel", "payment.canceled")],
 ]);
 
 async function findPayment(

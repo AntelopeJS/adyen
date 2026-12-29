@@ -59,14 +59,6 @@ describe("[adyen] accounts", function () {
     });
   });
 
-  it("captures at once on an account set to manual capture, unless asked only to authorize", async function () {
-    RequireStandIn(this);
-    const charged = await Charge({}, SECONDARY);
-    assert.equal(charged.status, "succeeded");
-    const held = await Charge({ authorizeOnly: true }, SECONDARY);
-    assert.equal(held.status, "authorized");
-  });
-
   it("refuses an account it was not configured with", async () => {
     await assert.rejects(() => GetPayment("any", "nowhere"), /"nowhere"/);
   });

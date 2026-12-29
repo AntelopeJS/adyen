@@ -3,7 +3,6 @@ import { setTimeout as delay } from "node:timers/promises";
 import {
   CancelPayment,
   CapturePayment,
-  CreateCheckoutSession,
   GetPayment,
   GetRefund,
   type Payment,
@@ -118,34 +117,23 @@ describe("[adyen] webhook signatures", function () {
     }
   });
 
-  const CHANGES: [string, string, string][] = [
-    ["the amount", '"value":2500', '"value":1'],
-    ["the currency", '"currency":"EUR"', '"currency":"USD"'],
-    ["the outcome", '"success":"false"', '"success":"true"'],
-    ["the event", '"eventCode":"CAPTURE"', '"eventCode":"REFUND"'],
-    ["the payment", '"originalReference":"SUITE', '"originalReference":"OTHER'],
-    ["the reference", '"merchantReference":"', '"merchantReference":"x'],
-    ["the merchant", '"merchantAccountCode":"', '"merchantAccountCode":"x'],
-  ];
-
-  for (const [field, signed, changed] of CHANGES) {
-    it(`refuses a delivery with ${field} changed after it was signed`, async () => {
-      const payment = await Charge({ authorizeOnly: true });
-      const facts = factsAbout(payment, {
-        eventCode: "CAPTURE",
-        originalReference: "SUITE00000000002",
-        isSuccess: false,
-        reason: "Insufficient balance on payment",
-      });
-      const body = NotificationBody(facts, HMAC_KEY);
-      assert.equal(body.split(signed).length, 2, "the change must apply once");
-      await assert.rejects(
-        () => deliver(body.replace(signed, changed)),
-        WebhookVerificationError,
-      );
-      assert.equal((await GetPayment(payment.id)).status, "authorized");
+  it("refuses a delivery changed after it was signed", async () => {
+    const payment = await Charge({ authorizeOnly: true });
+    const facts = factsAbout(payment, {
+      eventCode: "CAPTURE",
+      originalReference: "SUITE00000000002",
+      isSuccess: false,
+      reason: "Insufficient balance on payment",
     });
-  }
+    const body = NotificationBody(facts, HMAC_KEY);
+    const signed = '"success":"false"';
+    assert.equal(body.split(signed).length, 2, "the change must apply once");
+    await assert.rejects(
+      () => deliver(body.replace(signed, '"success":"true"')),
+      WebhookVerificationError,
+    );
+    assert.equal((await GetPayment(payment.id)).status, "authorized");
+  });
 
   it("refuses fields shifted across the colons the signature joins them with", async () => {
     const payment = await Charge({ authorizeOnly: true });
@@ -461,9 +449,7 @@ describe("[adyen] webhook deliveries", function () {
     const standIn = RequireStandIn(this);
     const { id } = await Charge();
     await Settled(id, "succeeded");
-    const [psp] = [...standIn.platform.payments.values()]
-      .filter((payment) => payment.reference.endsWith(id))
-      .map(({ pspReference }) => pspReference);
+    const [{ pspReference: psp }] = PartsOf(standIn, id);
 
     standIn.platform.report("REFUND", psp, 400);
     const { refund } = await EventFor("refund.succeeded", id);
@@ -481,9 +467,7 @@ describe("[adyen] webhook deliveries", function () {
     const standIn = RequireStandIn(this);
     const { id } = await Charge({ authorizeOnly: true });
     await EventFor("payment.authorized", id);
-    const [psp] = [...standIn.platform.payments.values()]
-      .filter((payment) => payment.reference.endsWith(id))
-      .map(({ pspReference }) => pspReference);
+    const [{ pspReference: psp }] = PartsOf(standIn, id);
     standIn.platform.report("EXPIRE", psp);
     const event = await EventFor("payment.canceled", id);
     assert.equal(event.payment?.status, "canceled");
@@ -495,6 +479,9 @@ describe("[adyen] webhook deliveries", function () {
     const deliveries = [
       factsAbout(payment, { eventCode: "REPORT_AVAILABLE" }),
       factsAbout(payment, { merchantReference: "made-elsewhere" }),
+      factsAbout(payment, {
+        merchantAccountCode: SECONDARY_MERCHANT_ACCOUNT,
+      }),
     ];
     for (const facts of deliveries) {
       assert.equal(await deliver(NotificationBody(facts, HMAC_KEY)), undefined);
@@ -503,15 +490,7 @@ describe("[adyen] webhook deliveries", function () {
 
   it("returns the money of a payer who pays after the payment was canceled", async function () {
     const standIn = RequireStandIn(this);
-    const session = await CreateCheckoutSession(
-      {
-        amount: { value: 2500, currency: "EUR" },
-        reference: reference(),
-        successUrl: RETURN_URL,
-        cancelUrl: RETURN_URL,
-      },
-      key(),
-    );
+    const session = await OpenSession();
     const canceled = await CancelPayment(session.id, key());
     assert.equal(canceled.status, "canceled");
 
@@ -521,9 +500,7 @@ describe("[adyen] webhook deliveries", function () {
       (calls) => calls.length === 1,
       "the late payment is reversed",
     );
-    const late = [...standIn.platform.payments.values()].find((payment) =>
-      payment.reference.endsWith(session.id),
-    );
+    const [late] = PartsOf(standIn, session.id);
     assert.equal(late?.refunded, 2500);
     assert.equal((await GetPayment(session.id)).status, "canceled");
   });

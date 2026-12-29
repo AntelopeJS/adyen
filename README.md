@@ -79,14 +79,10 @@ A consumer calls `VerifyWebhook` from its own route.
   and hosted pages only by webhook, and has no call that reads them back.
 - **The module keeps records in your database.** `GetPayment`, `GetRefund`,
   `GetCustomer` and `GetCheckoutSession` read them. They hold no card data.
-- **Adyen signs eight fields of a webhook.** The module trusts those and nothing
-  else in the body.
 - **Hosted Checkout has one return address.** Every payer comes back to
   `successUrl`, and Adyen never uses `cancelUrl`.
 - **A lost answer can be replayed for 7 days.** After that, the module refuses
   to send the request again, because Adyen may have forgotten its key.
-- **Amounts in `CLP`, `ISK`, `CVE` and `IDR` are converted**, because Adyen
-  counts them with other decimals than ISO 4217.
 
 ## Documentation
 

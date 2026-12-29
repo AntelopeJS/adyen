@@ -10,7 +10,6 @@ import {
   GetPayment,
   ListPaymentMethods,
   type Payment,
-  type PaymentMethod,
 } from "@antelopejs/interface-payment";
 
 import { IsJsonObject, ParseJson } from "../implementations/payment/json";
@@ -27,33 +26,13 @@ import {
   RETURN_URL,
   RequireStandIn,
   SUITE_TIMEOUT,
+  SaveCard,
   Settled,
   key,
   reference,
 } from "./support";
 
 const AMOUNT = { value: 2500, currency: "EUR" };
-
-async function saveCard(
-  provider?: string,
-): Promise<{ customer: string; method: PaymentMethod }> {
-  const customer = await CreateCustomer({ name: "Suite" }, key(), provider);
-  await CreatePayment(
-    {
-      amount: AMOUNT,
-      reference: reference(),
-      customer: customer.id,
-      paymentMethod: ComponentState(CARDS.approved),
-      savePaymentMethod: true,
-      returnUrl: RETURN_URL,
-    },
-    key(),
-    provider,
-  );
-  const [method] = await ListPaymentMethods(customer.id, provider);
-  assert.ok(method, "the card must be saved");
-  return { customer: customer.id, method };
-}
 
 function sentReference(payment: Payment): string {
   return `${payment.reference}-${payment.id}`;
@@ -70,7 +49,7 @@ describe("[adyen] saved methods", function () {
   for (const { provider, model } of MODELS) {
     it(`charges a saved card off-session as a ${model} the payer is absent from`, async function () {
       const standIn = RequireStandIn(this);
-      const { customer, method } = await saveCard(provider);
+      const { customer, method } = await SaveCard(provider);
       assert.equal(method.card?.last4, "1111");
       assert.equal(method.card?.expiryYear, 2030);
 
@@ -92,7 +71,7 @@ describe("[adyen] saved methods", function () {
 
   it("fails an off-session charge Adyen wants the payer for, instead of waiting for nobody", async function () {
     const standIn = RequireStandIn(this);
-    const { customer, method } = await saveCard();
+    const { customer, method } = await SaveCard();
     const action = { type: "redirect", url: "https://issuer.invalid/" };
     standIn.server.injectFault({
       kind: "reply",
@@ -126,7 +105,7 @@ describe("[adyen] saved methods", function () {
 
   it("refuses to charge one customer's card for another", async function () {
     const standIn = RequireStandIn(this);
-    const { method } = await saveCard();
+    const { method } = await SaveCard();
     const other = await CreateCustomer({}, key());
     const before = standIn.server.calls.length;
     await assert.rejects(
@@ -137,7 +116,7 @@ describe("[adyen] saved methods", function () {
   });
 
   it("reports a detached card as missing, when it is charged and when it is detached again", async () => {
-    const { customer, method } = await saveCard();
+    const { customer, method } = await SaveCard();
     await DetachPaymentMethod(method.id, key());
     assert.deepEqual(await ListPaymentMethods(customer), []);
     await assert.rejects(
@@ -152,7 +131,7 @@ describe("[adyen] saved methods", function () {
 
   it("deletes a customer's cards at Adyen, and leaves the payments readable", async function () {
     const standIn = RequireStandIn(this);
-    const { customer, method } = await saveCard();
+    const { customer, method } = await SaveCard();
     const charge = await Charge({ customer, paymentMethod: method.id });
     await DeleteCustomer(customer, key());
 
@@ -182,7 +161,7 @@ describe("[adyen] errors about a payer's card", function () {
   }
 
   it("names a stored card that is gone by its identifier alone", async () => {
-    const { customer, method } = await saveCard();
+    const { customer, method } = await SaveCard();
     await DetachPaymentMethod(method.id, key());
     const storedPaymentMethodId = method.id.split(".").pop();
     const paymentMethod = JSON.stringify({

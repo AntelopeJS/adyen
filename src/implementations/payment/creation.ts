@@ -2,6 +2,7 @@ import {
   type Amount,
   CustomerNotFoundError,
   PaymentError,
+  type PaymentRequest,
 } from "@antelopejs/interface-payment";
 
 import { ToAdyenAmount } from "./currency";
@@ -24,14 +25,10 @@ import {
  */
 const REPLAY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
-export interface CreationRequest {
-  amount: Amount;
-  reference: string;
-  authorizeOnly?: boolean;
-  customer?: string;
-  savePaymentMethod?: boolean;
-  metadata?: Record<string, string>;
-}
+type CreationRequest = Pick<
+  PaymentRequest,
+  "amount" | "authorizeOnly" | "customer" | "metadata" | "reference"
+>;
 
 export type PaymentDraft = Omit<PaymentRecord, "revision">;
 

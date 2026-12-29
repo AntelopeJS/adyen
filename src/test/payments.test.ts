@@ -9,7 +9,7 @@ import {
   type RefundStatus,
 } from "@antelopejs/interface-payment";
 
-import type { StandIn } from "./standin";
+import { CurrentStandIn, type StandIn } from "./standin";
 import { CARDS, ComponentState } from "./constants";
 import {
   CallsAbout,
@@ -129,6 +129,7 @@ describe("[adyen] declines", function () {
       assert.equal(payment.failure?.code, code);
       assert.equal(payment.failure?.providerCode, providerCode);
 
+      await CurrentStandIn()?.webhooks.idle();
       const read = await GetPayment(payment.id);
       assert.deepEqual(read.failure, payment.failure);
     });
@@ -184,6 +185,8 @@ describe("[adyen] captures and refunds", function () {
       () => CapturePayment(id, key(), { value: 2501, currency: EUR }),
       InvalidPaymentStateError,
     );
+    const standIn = CurrentStandIn();
+    if (standIn) assert.deepEqual(CallsAbout(standIn, "/captures", id), []);
     assert.equal((await GetPayment(id)).status, "authorized");
   });
 

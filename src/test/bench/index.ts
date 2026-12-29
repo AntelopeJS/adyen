@@ -10,7 +10,7 @@ import {
   fork,
 } from "node:child_process";
 
-import { ClientsFor, type Pay } from "./clients";
+import { CLIENTS, type Pay } from "./clients";
 import { type Served, Serve } from "./server";
 import { SCENARIOS, type Scenario } from "./scenarios";
 import {
@@ -113,10 +113,7 @@ async function measure(name: string, client: string): Promise<void> {
   const server = fork(__filename, ["serve", name]);
   const { port } = await next(server, IsReady);
   const baseUrl = `https://localhost:${port}/v72`;
-  const pay = find(ClientsFor(scenario.callers), client)(
-    baseUrl,
-    scenario.timeoutMs,
-  );
+  const pay = find(CLIENTS, client)(baseUrl, scenario.timeoutMs);
   const paid = await payAll(pay, scenario);
   server.send("count");
   const run: Run = { ...paid, ...(await next(server, IsServed)) };
@@ -181,10 +178,10 @@ async function compare(names: string[]): Promise<void> {
     NODE_EXTRA_CA_CERTS: authority,
   };
   for (const name of names) {
-    const { callers, calls } = find(SCENARIOS, name);
+    const { calls } = find(SCENARIOS, name);
     const results = new Map<string, Run[]>();
     for (let round = 0; round < ROUNDS; round += 1) {
-      for (const client of ClientsFor(callers).keys()) {
+      for (const client of CLIENTS.keys()) {
         const run = fork(__filename, ["measure", name, client], {
           env,
         });
